@@ -58,7 +58,7 @@ function getLatestChanges(commands: any[]) {
 
 function Subscriptions() {
   const { commands, openSubscriptionModal } = useContext(ReactotronContext)
-  const { removeSubscription, clearSubscriptions } = useContext(StateContext)
+  const { subscriptions, removeSubscription, clearSubscriptions } = useContext(StateContext)
 
   // Get setup to show the right keybind!
   const subscriptionModalKeybind = getApplicationKeyMap().OpenSubscriptionModal
@@ -66,7 +66,9 @@ function Subscriptions() {
     ? getPlatformSequence(subscriptionModalKeybind)
     : null
 
-  const subscriptionValues = getLatestChanges(commands)
+  const subscriptionValues = getLatestChanges(commands).filter(({ path }) =>
+    subscriptions.includes(path)
+  )
 
   return (
     <Container>
