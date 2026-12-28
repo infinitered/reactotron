@@ -18,6 +18,8 @@ interface OverlayAlignmentProps {
   onChange: (justifyContent: JustifyContent, alignItems: AlignItems) => void
 }
 
+const positions = ["flex-start", "center", "flex-end"] as const
+
 export function OverlayAlignment({
   selectedJustifyContent,
   selectedAlignItems,
@@ -28,75 +30,20 @@ export function OverlayAlignment({
     <div>
       <Title>Alignment</Title>
       <Container>
-        <Row>
-          <OverlayAlignmentButton
-            justifyContent="flex-start"
-            alignItems="flex-start"
-            selectedJustifyContent={selectedJustifyContent}
-            selectedAlignItems={selectedAlignItems}
-            onClick={onChange}
-          />
-          <OverlayAlignmentButton
-            justifyContent="flex-start"
-            alignItems="center"
-            selectedJustifyContent={selectedJustifyContent}
-            selectedAlignItems={selectedAlignItems}
-            onClick={onChange}
-          />
-          <OverlayAlignmentButton
-            justifyContent="flex-start"
-            alignItems="flex-end"
-            selectedJustifyContent={selectedJustifyContent}
-            selectedAlignItems={selectedAlignItems}
-            onClick={onChange}
-          />
-        </Row>
-        <Row>
-          <OverlayAlignmentButton
-            justifyContent="center"
-            alignItems="flex-start"
-            selectedJustifyContent={selectedJustifyContent}
-            selectedAlignItems={selectedAlignItems}
-            onClick={onChange}
-          />
-          <OverlayAlignmentButton
-            justifyContent="center"
-            alignItems="center"
-            selectedJustifyContent={selectedJustifyContent}
-            selectedAlignItems={selectedAlignItems}
-            onClick={onChange}
-          />
-          <OverlayAlignmentButton
-            justifyContent="center"
-            alignItems="flex-end"
-            selectedJustifyContent={selectedJustifyContent}
-            selectedAlignItems={selectedAlignItems}
-            onClick={onChange}
-          />
-        </Row>
-        <Row>
-          <OverlayAlignmentButton
-            justifyContent="flex-end"
-            alignItems="flex-start"
-            selectedJustifyContent={selectedJustifyContent}
-            selectedAlignItems={selectedAlignItems}
-            onClick={onChange}
-          />
-          <OverlayAlignmentButton
-            justifyContent="flex-end"
-            alignItems="center"
-            selectedJustifyContent={selectedJustifyContent}
-            selectedAlignItems={selectedAlignItems}
-            onClick={onChange}
-          />
-          <OverlayAlignmentButton
-            justifyContent="flex-end"
-            alignItems="flex-end"
-            selectedJustifyContent={selectedJustifyContent}
-            selectedAlignItems={selectedAlignItems}
-            onClick={onChange}
-          />
-        </Row>
+        {positions.map((justifyContent) => (
+          <Row key={justifyContent}>
+            {positions.map((alignItems) => (
+              <OverlayAlignmentButton
+                key={alignItems}
+                justifyContent={justifyContent}
+                alignItems={alignItems}
+                selectedJustifyContent={selectedJustifyContent}
+                selectedAlignItems={selectedAlignItems}
+                onClick={onChange}
+              />
+            ))}
+          </Row>
+        ))}
       </Container>
     </div>
   )

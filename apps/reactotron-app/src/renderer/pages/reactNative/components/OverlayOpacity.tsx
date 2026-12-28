@@ -1,9 +1,6 @@
 import React from "react"
 
-import { Title, Row } from "./Shared"
-import { OverlayButton } from "./OverlayButton"
-
-import type { MouseEvent } from "react"
+import { OverlayChoices } from "./OverlayButton"
 
 interface OverlayOpacityProps {
   opacity?: number
@@ -13,46 +10,20 @@ interface OverlayOpacityProps {
 export function OverlayOpacity(props: OverlayOpacityProps) {
   const { opacity, onChange } = props
 
-  const handleOpacityChange = (opacity: number) => (event: MouseEvent<HTMLButtonElement>) => {
-    event.stopPropagation()
-    event.preventDefault()
-    onChange(opacity)
-  }
-
   return (
-    <div>
-      <Title>Opacity</Title>
-      <div>
-        <Row>
-          <OverlayButton onClick={handleOpacityChange(0)} selected={opacity === 0} title={"0"} />
-          <OverlayButton
-            onClick={handleOpacityChange(0.1)}
-            selected={opacity === 0.1}
-            title={"0.1"}
-          />
-          <OverlayButton
-            onClick={handleOpacityChange(0.25)}
-            selected={opacity === 0.25}
-            title={"0.25"}
-          />
-          <OverlayButton
-            onClick={handleOpacityChange(0.5)}
-            selected={opacity === 0.5}
-            title={"0.5"}
-          />
-          <OverlayButton
-            onClick={handleOpacityChange(0.75)}
-            selected={opacity === 0.75}
-            title={"0.75"}
-          />
-          <OverlayButton
-            onClick={handleOpacityChange(0.9)}
-            selected={opacity === 0.9}
-            title={"0.9"}
-          />
-          <OverlayButton onClick={handleOpacityChange(1)} selected={opacity === 1} title={"1"} />
-        </Row>
-      </div>
-    </div>
+    <OverlayChoices
+      title="Opacity"
+      value={opacity}
+      choices={[
+        ["0", 0],
+        ["0.1", 0.1],
+        ["0.25", 0.25],
+        ["0.5", 0.5],
+        ["0.75", 0.75],
+        ["0.9", 0.9],
+        ["1", 1],
+      ]}
+      onChange={onChange}
+    />
   )
 }

@@ -19,18 +19,9 @@ const LayoutContext = React.createContext<Context>({
 })
 
 const Provider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { isSideBarOpen, toggleSideBar } = useLayout()
+  const value = useLayout()
 
-  return (
-    <LayoutContext.Provider
-      value={{
-        isSideBarOpen,
-        toggleSideBar,
-      }}
-    >
-      {children}
-    </LayoutContext.Provider>
-  )
+  return <LayoutContext.Provider value={value}>{children}</LayoutContext.Provider>
 }
 
 export default LayoutContext
