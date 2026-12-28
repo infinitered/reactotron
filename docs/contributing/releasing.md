@@ -61,6 +61,15 @@ To determine the new version, `jscutlery/semver` will look at the git tags on th
 
 Settings for this plugin are managed using the `nx.json` and `project.json` files in a workspace.
 
+By default, only commits that touch a workspace's own folder count toward its version. `docs` and `release` commits never count.
+
+### Desktop App and Library Changes
+
+The desktop app ships `reactotron-core-contract`, `reactotron-core-server`, `reactotron-core-ui` and `reactotron-mcp`, so a releasable commit to any of them must also release the app. `apps/reactotron-app/project.json` sets two options for this:
+
+- `trackDeps` counts commits to the app's direct workspace dependencies. The list comes from `dependencies` in `apps/reactotron-app/package.json`, so every library the app ships must be listed there. A commit that only touches libraries bumps the app by a patch version, even if it is a `feat` or a breaking change.
+- `tagPrefix` must use `${target}`, not the `{projectName}` token from `nx.json`. Nx replaces `{projectName}` with `reactotron-app` before the plugin runs, so the app's changelog would list its own version for every updated library.
+
 ## CircleCi
 
 CircleCi is used to run the release tasks. The `config.yml` file is located in the `.circleci` folder.
