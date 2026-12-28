@@ -14,10 +14,9 @@
 
 /**
  * Get a list of all the workspace names and locations
+ * @returns {Promise<WorkspaceList>}
  */
 export const getWorkspaceList = async () => {
-  /** @type {WorkspaceList} */
-  const workspaceMetadata = []
   try {
     /**
      * Example output
@@ -36,13 +35,11 @@ export const getWorkspaceList = async () => {
      */
     const parse = (line) => JSON.parse(line.trim())
 
-    const info = output.stdout
+    return output.stdout
       .split(os.EOL) // split on \n
       .filter((line) => !!line) // remove any empty lines like ''
       .map(parse)
       .filter((line) => line.location !== ".") // filter out root workspace: `{"location":".","name":"reactotron"}`
-
-    workspaceMetadata.push(...info)
   } catch (error) {
     console.error(`Failed to get workspace names`)
     if (error instanceof ProcessOutput) {
@@ -53,6 +50,4 @@ export const getWorkspaceList = async () => {
     }
     process.exit(1)
   }
-
-  return workspaceMetadata
 }
