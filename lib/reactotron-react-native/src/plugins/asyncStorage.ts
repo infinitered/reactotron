@@ -26,6 +26,7 @@ const asyncStorage = (options?: AsyncStorageOptions) => (reactotron: ReactotronC
   const config = Object.assign({}, PLUGIN_DEFAULTS, options || {})
   const ignore = config.ignore || PLUGIN_DEFAULTS.ignore
 
+  const client = reactotron as ReactotronCore & { asyncStorageHandler?: AsyncStorageStatic }
   let swizzSetItem: AsyncStorageStatic["setItem"]
   let swizzRemoveItem: AsyncStorageStatic["removeItem"]
   let swizzMergeItem: AsyncStorageStatic["mergeItem"]
@@ -113,55 +114,26 @@ const asyncStorage = (options?: AsyncStorageOptions) => (reactotron: ReactotronC
   const trackAsyncStorage = () => {
     if (isSwizzled) return
 
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore: reactotron-apis
-    swizzSetItem = reactotron.asyncStorageHandler.setItem
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore: reactotron-apis
-    reactotron.asyncStorageHandler.setItem = setItem
+    swizzSetItem = client.asyncStorageHandler.setItem
+    client.asyncStorageHandler.setItem = setItem
 
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore: reactotron-apis
-    swizzRemoveItem = reactotron.asyncStorageHandler.removeItem
+    swizzRemoveItem = client.asyncStorageHandler.removeItem
+    client.asyncStorageHandler.removeItem = removeItem
 
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore: reactotron-apis
-    reactotron.asyncStorageHandler.removeItem = removeItem
+    swizzMergeItem = client.asyncStorageHandler.mergeItem
+    client.asyncStorageHandler.mergeItem = mergeItem
 
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore: reactotron-apis
-    swizzMergeItem = reactotron.asyncStorageHandler.mergeItem
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore: reactotron-apis
-    reactotron.asyncStorageHandler.mergeItem = mergeItem
+    swizzClear = client.asyncStorageHandler.clear
+    client.asyncStorageHandler.clear = clear
 
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore: reactotron-apis
-    swizzClear = reactotron.asyncStorageHandler.clear
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore: reactotron-apis
-    reactotron.asyncStorageHandler.clear = clear
+    swizzMultiSet = client.asyncStorageHandler.multiSet
+    client.asyncStorageHandler.multiSet = multiSet
 
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore: reactotron-apis
-    swizzMultiSet = reactotron.asyncStorageHandler.multiSet
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore: reactotron-apis
-    reactotron.asyncStorageHandler.multiSet = multiSet
+    swizzMultiRemove = client.asyncStorageHandler.multiRemove
+    client.asyncStorageHandler.multiRemove = multiRemove
 
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore: reactotron-apis
-    swizzMultiRemove = reactotron.asyncStorageHandler.multiRemove
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore: reactotron-apis
-    reactotron.asyncStorageHandler.multiRemove = multiRemove
-
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore: reactotron-apis
-    swizzMultiMerge = reactotron.asyncStorageHandler.multiMerge
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore: reactotron-apis
-    reactotron.asyncStorageHandler.multiMerge = multiMerge
+    swizzMultiMerge = client.asyncStorageHandler.multiMerge
+    client.asyncStorageHandler.multiMerge = multiMerge
 
     isSwizzled = true
   }
@@ -169,34 +141,18 @@ const asyncStorage = (options?: AsyncStorageOptions) => (reactotron: ReactotronC
   const untrackAsyncStorage = () => {
     if (!isSwizzled) return
 
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore: reactotron-apis
-    reactotron.asyncStorageHandler.setItem = swizzSetItem
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore: reactotron-apis
-    reactotron.asyncStorageHandler.removeItem = swizzRemoveItem
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore: reactotron-apis
-    reactotron.asyncStorageHandler.mergeItem = swizzMergeItem
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore: reactotron-apis
-    reactotron.asyncStorageHandler.clear = swizzClear
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore: reactotron-apis
-    reactotron.asyncStorageHandler.multiSet = swizzMultiSet
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore: reactotron-apis
-    reactotron.asyncStorageHandler.multiRemove = swizzMultiRemove
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore: reactotron-apis
-    reactotron.asyncStorageHandler.multiMerge = swizzMultiMerge
+    client.asyncStorageHandler.setItem = swizzSetItem
+    client.asyncStorageHandler.removeItem = swizzRemoveItem
+    client.asyncStorageHandler.mergeItem = swizzMergeItem
+    client.asyncStorageHandler.clear = swizzClear
+    client.asyncStorageHandler.multiSet = swizzMultiSet
+    client.asyncStorageHandler.multiRemove = swizzMultiRemove
+    client.asyncStorageHandler.multiMerge = swizzMultiMerge
 
     isSwizzled = false
   }
 
-  // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-  // @ts-ignore: reactotron-apis
-  if (reactotron.asyncStorageHandler) {
+  if (client.asyncStorageHandler) {
     trackAsyncStorage()
   }
 

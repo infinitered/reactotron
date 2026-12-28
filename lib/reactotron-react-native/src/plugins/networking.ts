@@ -50,6 +50,20 @@ function tryDecodeURIComponent(value: string): string {
   }
 }
 
+function parseQueryParams(url: string, decode: (value: string) => string) {
+  const queryParamIdx = url ? url.indexOf("?") : -1
+  if (queryParamIdx === -1) return null
+
+  const params: Record<string, string> = {}
+  for (const pair of url.slice(queryParamIdx + 1).split("&")) {
+    const [key, value] = pair.split("=")
+    if (key && value !== undefined) {
+      params[key] = decode(value.replace(/\+/g, " "))
+    }
+  }
+  return params
+}
+
 const networking =
   (pluginConfig: NetworkingOptions = {}) =>
   (reactotron: ReactotronCore) => {
@@ -105,25 +119,12 @@ const networking =
         return
       }
 
-      let params = null
-      const queryParamIdx = url ? url.indexOf("?") : -1
-      if (queryParamIdx > -1) {
-        params = {}
-        url
-          .substr(queryParamIdx + 1)
-          .split("&")
-          .forEach((pair) => {
-            const [key, value] = pair.split("=")
-            if (key && value !== undefined) {
-              params[key] = decodeURIComponent(value.replace(/\+/g, " "))
-            }
-          })
-      }
+      const params = parseQueryParams(url, decodeURIComponent)
 
       // fetch and clear the request data from the cache
       const rid = xhr._trackingName
       const cachedRequest = requestCache[rid] || { xhr }
-      requestCache[rid] = null
+      delete requestCache[rid]
 
       // assemble the request object
       const { data, stopTimer } = cachedRequest
@@ -210,20 +211,7 @@ const networking =
         return
       }
 
-      let params = null
-      const queryParamIdx = url ? url.indexOf("?") : -1
-      if (queryParamIdx > -1) {
-        params = {}
-        url
-          .substr(queryParamIdx + 1)
-          .split("&")
-          .forEach((pair) => {
-            const [key, value] = pair.split("=")
-            if (key && value !== undefined) {
-              params[key] = tryDecodeURIComponent(value.replace(/\+/g, " "))
-            }
-          })
-      }
+      const params = parseQueryParams(url, tryDecodeURIComponent)
 
       fetchCache[id] = {
         tronRequest: { url, method, data, headers, params },
@@ -317,14 +305,10 @@ const networking =
         // expo/fetch (Expo SDK 56+) bypasses XHR, so instrument it too.
         // An explicitly passed fetch skips detection; otherwise expo/fetch is
         // auto-detected unless opted out.
-        if (options.fetch) {
+        if (options.fetch || !options.ignoreExpoFetch) {
           FetchInterceptor.setOpenCallback(onFetchOpen)
           FetchInterceptor.setResponseCallback(onFetchResponse)
           FetchInterceptor.enableInterception(options.fetch)
-        } else if (!options.ignoreExpoFetch) {
-          FetchInterceptor.setOpenCallback(onFetchOpen)
-          FetchInterceptor.setResponseCallback(onFetchResponse)
-          FetchInterceptor.enableInterception()
         }
       },
     } satisfies Plugin<ReactotronCore>
