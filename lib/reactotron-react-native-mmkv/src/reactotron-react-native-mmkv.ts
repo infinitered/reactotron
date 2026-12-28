@@ -38,29 +38,16 @@ export default function mmkvPlugin<Client extends ReactotronCore = ReactotronCor
   let listener: Listener | undefined
 
   return (reactotron: Client) => {
-    const log = ({
-      value,
-      preview,
-    }: {
-      value: string | number | boolean | object
-      preview: string
-    }) => {
-      reactotron.display({
-        name: "MMKV",
-        value,
-        preview,
-        important: true,
-      })
-    }
     return {
       onConnect() {
         listener = config.storage.addOnValueChangedListener((key) => {
-          const keyIsIgnored = ignore.includes(key)
-          if (keyIsIgnored) return
+          if (ignore.includes(key)) return
           const value = config.storage.getString(key) ?? "undefined"
-          log({
+          reactotron.display({
+            name: "MMKV",
             value: { key, value },
             preview: `Set "${key}" to ${value}`,
+            important: true,
           })
         })
       },
