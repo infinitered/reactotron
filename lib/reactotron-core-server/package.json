@@ -13,6 +13,7 @@
     "dist",
     "src"
   ],
+  "bin": "./bin/reactotron-core-server.js",
   "main": "./dist/commonjs/index.js",
   "module": "./dist/module/index.js",
   "types": "./dist/typescript/commonjs/src/index.d.ts",
