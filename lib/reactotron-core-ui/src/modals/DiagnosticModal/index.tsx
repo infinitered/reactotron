@@ -1,8 +1,7 @@
-import React, { FunctionComponent, useCallback, useEffect } from "react"
+import React, { FunctionComponent, useEffect } from "react"
 import styled from "styled-components"
 
 import Modal, { Keystroke, KeystrokeContainer } from "../../components/Modal"
-
 
 const Heading = styled.div`
   font-size: 18px;
@@ -20,38 +19,41 @@ const Content = styled.div`
 interface Props {
   isOpen: boolean
   onClose: () => void
-  port: string
+  port: number
   serverStatusText: string
   onRefresh: () => void
 }
 
-const DiagnosticModal: FunctionComponent<Props> = ({ isOpen, onClose, port, serverStatusText, onRefresh }) => {
-
-  const handleClose = useCallback(() => {
-    onClose()
-  }, [onClose])
-
+const DiagnosticModal: FunctionComponent<Props> = ({
+  isOpen,
+  onClose,
+  port,
+  serverStatusText,
+  onRefresh,
+}) => {
   useEffect(() => {
-    function onKeyPress(e: KeyboardEvent) {
+    if (!isOpen) return undefined
+
+    function onKeyDown(e: KeyboardEvent) {
       if (e.key === "Enter") {
-        onRefresh ()
+        onRefresh()
       }
     }
 
-    addEventListener("keypress", onKeyPress);
+    window.addEventListener("keydown", onKeyDown)
 
     return () => {
-      removeEventListener("keypress", onKeyPress);
+      window.removeEventListener("keydown", onKeyDown)
     }
-  }, [onRefresh])
+  }, [isOpen, onRefresh])
 
   return (
     <Modal
       title="Diagnostics"
       isOpen={isOpen}
-      onClose={handleClose}
+      onClose={onClose}
       additionalKeystrokes={
-        <KeystrokeContainer >
+        <KeystrokeContainer>
           <Keystroke>ENTER</Keystroke> Refresh Connection
         </KeystrokeContainer>
       }

@@ -1,0 +1,30 @@
+name: Cleanup Trusted Branch
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Delete trusted branches older than 24 hours
+        shell: bash
+        run: |
+          cutoff=$(( $(date +%s) - 86400 ))
+          git ls-remote --heads origin 'temp-ci-trusted-fork-*' | while read -r _ ref; do
+            branch=${ref#refs/heads/}
+            # Trust Fork PR names branches temp-ci-trusted-fork-<epoch seconds>-<run id>
+            created=${branch#temp-ci-trusted-fork-}
+            created=${created%%-*}
+            if [[ $created =~ ^[0-9]+$ ]] && (( created < cutoff )); then
+              git push origin --delete "$branch"
+            fi
+          done

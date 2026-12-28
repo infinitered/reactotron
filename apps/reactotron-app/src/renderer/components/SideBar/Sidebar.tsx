@@ -48,18 +48,19 @@ export function getServerStatusData(serverStatus: ServerStatus) {
     serverStatusText = "Port 9090 unavailable"
   }
 
-  return { serverStatusIcon,  serverStatusText,serverStatusColor }
+  return { serverStatusIcon, serverStatusText, serverStatusColor }
 }
 
 function SideBar({ isOpen, serverStatus }: { isOpen: boolean; serverStatus: ServerStatus }) {
-  const {openDiagnosticModal} =  useContext(ReactotronContext)
+  const { openDiagnosticModal } = useContext(ReactotronContext)
 
-  const { serverStatusColor, serverStatusIcon, serverStatusText } = getServerStatusData(serverStatus)
+  const { serverStatusColor, serverStatusIcon, serverStatusText } =
+    getServerStatusData(serverStatus)
 
   return (
     <SideBarContainer $isOpen={isOpen}>
-      <SideBarButton image={reactotronLogo} path="/home" text="Home" hideTopBar />
-      <SideBarButton icon={MdReorder} path="/" text="Timeline" />
+      <SideBarButton image={reactotronLogo} path="/" text="Home" hideTopBar />
+      <SideBarButton icon={MdReorder} path="/timeline" text="Timeline" />
       <SideBarButton
         icon={MdAssignment}
         path="/state/subscriptions"

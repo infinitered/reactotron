@@ -12,7 +12,12 @@ parameters:
 # Anchors define reusable sections of YAML
 # See: https://support.atlassian.com/bitbucket-cloud/docs/yaml-anchors/
 anchors:
-  # Defaults passed to all jobs
+  ### Executors
+  node_executor: &node_executor
+    name: node/default
+    tag: "22.19.0"
+    resource_class: large
+  # Default Settings
   defaults: &defaults
     working_directory: ~/repo
   # Branch names used to trigger releases
@@ -40,10 +45,9 @@ anchors:
     target_repo: git@github.com:infinitered/ir-docs.git
     target_repo_directory: ir-docs
 
-
 orbs:
-  node: circleci/node@5.1.0
-  publish-docs: infinitered/publish-docs@0.4
+  node: circleci/node@5.2.0
+  publish-docs: infinitered/publish-docs@0.5
 
 commands:
   install-packages:
@@ -111,7 +115,12 @@ commands:
           command: yarn install --immutable
       - run:
           name: Build workspace packages
-          command: yarn build
+          command: |
+            if [ "$SKIP_LIB_BUILD" != "1" ]; then
+              yarn build
+            else
+              echo "Skipping workspace build (SKIP_LIB_BUILD=1)"
+            fi
       - save_cache:
           paths:
             - node_modules/
@@ -198,9 +207,7 @@ commands:
 jobs:
   build_and_test:
     <<: *defaults
-    executor: &node_executor
-      name: node/default
-      resource_class: large
+    executor: *node_executor
     steps:
       - checkout
       - install-packages
@@ -222,6 +229,28 @@ jobs:
       - run:
           name: Typecheck
           command: yarn typecheck
+      - persist_to_workspace:
+          root: ~/repo
+          paths:
+            - lib/*/dist
+  trust_check:
+    executor: *node_executor
+    steps:
+      - run:
+          name: Check if branch is trusted
+          command: |
+            if [ -n "$CIRCLE_PR_NUMBER" ]; then
+              if [[ $CIRCLE_BRANCH == temp-ci-trusted-fork-* ]]; then
+                echo "Branch is trusted"
+                exit 0
+              else
+                echo "Branch is not trusted. Please use the trust process before merging."
+                exit 1
+              fi
+            else
+              echo "Not a PR from a fork, skipping trust check"
+              exit 0
+            fi
 
   release_tags:
     <<: *defaults
@@ -252,21 +281,32 @@ jobs:
       - checkout
       - install-packages
       - run:
-          name: Release to npm and github
+          name: Mint npm OIDC token
           command: |
-            echo "//registry.npmjs.org/:_authToken=$NPM_TOKEN" > ~/.npmrc
-            npm whoami
-            yarn release:artifacts $CIRCLE_TAG
+            NPM_ID_TOKEN=$(circleci run oidc get --claims '{"aud":"npm:registry.npmjs.org"}')
+            echo "export NPM_ID_TOKEN=$NPM_ID_TOKEN" >> $BASH_ENV
+      - run:
+          name: Release to npm and github
+          command: yarn release:artifacts $CIRCLE_TAG
 
   build_app_windows:
     <<: *defaults
     docker:
-      - image: electronuserland/builder:16-wine
+      - image: electronuserland/builder:22-wine-10.26
+    resource_class: large
     environment:
       BUILD_TARGET: windows
+      SKIP_LIB_BUILD: "1"
     steps:
       - checkout
       - install-packages
+      # install-packages restores cached lib/*/dist folders, which can come from another commit.
+      # The app must only bundle the output build_and_test built from this commit.
+      - run:
+          name: Remove cached library output
+          command: rm -rf lib/*/dist
+      - attach_workspace:
+          at: ~/repo
       - release-reactotron-app:
           os: Windows
 
@@ -290,18 +330,21 @@ jobs:
   build_app_macos:
     <<: *defaults
     macos:
-      xcode: "13.4.1"
+      xcode: "16.4.0"
+      resource_class: macos.m1.medium.gen1
     environment:
       BUILD_TARGET: macos
     steps:
       - checkout
+      - node/install:
+          node-version: "22"
       - install-packages
       - run:
           name: Decode Certificates
           command: echo "$ReactotronCerts" | base64 --decode > ~/repo/apps/reactotron-app/Certificates.p12
       - run:
           name: Install Bundler
-          command: gem install bundler:1.16.1
+          command: gem install bundler
       - run:
           name: Install Gems
           command: |
@@ -328,23 +371,62 @@ jobs:
           command: yarn workspace reactotron-app release:artifacts $CIRCLE_TAG
 
 workflows:
-  pull_request:
-    # prevents the workflow from running when `force-publish-docs` is true
+  pull_request: # prevents the workflow from running when `force-publish-docs` is true
     when:
       and:
         - not: << pipeline.parameters.force-publish-docs >>
-        - true  # Placeholder for correct YAML structure
+        - true # Placeholder for correct YAML structure
     jobs:
+      - trust_check:
+          filters:
+            branches:
+              ignore: *release_branch_names
       - build_and_test:
+          requires:
+            - trust_check
           filters:
             branches:
               ignore: *release_branch_names
       - publish-docs/build_docs:
+          requires:
+            - trust_check
           <<: *ir_docs_config
           filters:
             branches:
               ignore: *release_branch_names
-
+      # Optional build jobs for testing - require manual approval
+      # - hold_for_app_builds:
+      #     type: approval
+      #     requires:
+      #       - build_and_test
+      #     filters:
+      #       branches:
+      #         ignore: *release_branch_names
+      # - build_app_windows:
+      #     context:
+      #       - reactotron-npm-context
+      #     requires:
+      #       - hold_for_app_builds
+      #     filters:
+      #       branches:
+      #         ignore: *release_branch_names
+      # - build_app_macos:
+      #     context:
+      #       - ReactotronCerts
+      #       - reactotron-npm-context
+      #     requires:
+      #       - hold_for_app_builds
+      #     filters:
+      #       branches:
+      #         ignore: *release_branch_names
+      # - build_app_linux:
+      #     context:
+      #       - reactotron-npm-context
+      #     requires:
+      #       - hold_for_app_builds
+      #     filters:
+      #       branches:
+      #         ignore: *release_branch_names
 
   # Allows for manual publishing of docs independent of deployment
   # Use the 'trigger pipeline' button in circle ci and set 'force-publish-docs' to 'true'
@@ -354,63 +436,78 @@ workflows:
       - publish-docs/publish_docs:
           <<: *ir_docs_config
 
-  release:
-    # prevents the workflow from running when `force-publish-docs` is true
+  release: # prevents the workflow from running when `force-publish-docs` is true
     when:
       and:
         - not: << pipeline.parameters.force-publish-docs >>
-        - true  # Placeholder for correct YAML structure
+        - true # Placeholder for correct YAML structure
     jobs:
       - build_and_test:
           filters:
             branches:
               only: *release_branch_names
+            tags:
+              only: *release_app_filter
       - release_tags:
           context:
-            - infinitered-npm-package
+            - reactotron-npm-context
           filters:
             branches:
               only: *release_branch_names
           requires:
             - build_and_test
+      - publish-docs/build_docs:
+          <<: *ir_docs_config
+          filters:
+            branches:
+              only:
+                - beta
+                - alpha
       - publish-docs/publish_docs:
           <<: *ir_docs_config
           filters:
             branches:
-              only: *release_branch_names
+              only:
+                - master
       - release_package:
           context:
-            - infinitered-npm-package
+            - reactotron-npm-context
           filters:
             branches: *release_branch_filter
             tags:
               only:
-                - /^(?!reactotron-app)(reactotron-.*|eslint-plugin-reactotron)@.*/ # matches 'reactotron-core-ui@2.0.1', 'eslint-plugin-reactotron@0.1.0' but not 'reactotron-app@3.0.0'
+                - /^(reactotron-([^a]|a[^p]|ap[^p])[^@]*|eslint-plugin-reactotron)@.*/ # matches 'reactotron-core-ui@2.0.1', 'eslint-plugin-reactotron@0.1.0' but not 'reactotron-app@3.0.0'
       - build_app_windows:
           context:
-            - infinitered-npm-package
+            - reactotron-npm-context
           filters:
             branches: *release_branch_filter
             tags:
               only: *release_app_filter
+          requires:
+            - build_and_test
       - build_app_macos:
           context:
             - ReactotronCerts
-            - infinitered-npm-package
+            - reactotron-npm-context
           filters:
             branches: *release_branch_filter
             tags:
               only: *release_app_filter
+          requires:
+            - build_and_test
       - build_app_linux:
           context:
-            - infinitered-npm-package
+            - reactotron-npm-context
           filters:
             branches: *release_branch_filter
             tags:
               only: *release_app_filter
+          requires:
+            - build_and_test
       - release_app:
           context:
-            - infinitered-npm-package
+            - reactotron-npm-context
           filters:
             branches: *release_branch_filter
             tags:

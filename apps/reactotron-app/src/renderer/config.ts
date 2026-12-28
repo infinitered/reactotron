@@ -1,24 +1,66 @@
 import Store from "electron-store"
+import { DEFAULT_REDACTION_RULES, DEFAULT_SERVER_CONFIG } from "reactotron-mcp"
 
-const schema = {
-  serverPort: {
-    type: "number",
-    default: 9090,
-  },
-  commandHistory: {
-    type: "number",
-    default: 500,
-  },
+type StoreType = {
+  serverPort: number
+  commandHistory: number
+  mcpPort: number
+  mcpRedactionSensitiveKeys: string[]
+  mcpRedactionStatePathPatterns: string[]
+  mcpRedactionValuePatterns: string[]
+  mcpAllowClientDisable: boolean
+  mcpAllowClientRemoveRules: boolean
 }
 
-const configStore = new Store({ schema } as any)
+const config = new Store<StoreType>({
+  schema: {
+    serverPort: {
+      type: "number",
+      default: 9090,
+    },
+    commandHistory: {
+      type: "number",
+      default: 500,
+    },
+    mcpPort: {
+      type: "number",
+      default: 4567,
+    },
+    mcpRedactionSensitiveKeys: {
+      type: "array",
+      items: { type: "string" },
+      default: DEFAULT_REDACTION_RULES.sensitiveKeys,
+    },
+    mcpRedactionStatePathPatterns: {
+      type: "array",
+      items: { type: "string" },
+      default: DEFAULT_REDACTION_RULES.statePathPatterns,
+    },
+    mcpRedactionValuePatterns: {
+      type: "array",
+      items: { type: "string" },
+      default: DEFAULT_REDACTION_RULES.valuePatterns,
+    },
+    mcpAllowClientDisable: {
+      type: "boolean",
+      default: DEFAULT_SERVER_CONFIG.allowClientDisable,
+    },
+    mcpAllowClientRemoveRules: {
+      type: "boolean",
+      default: DEFAULT_SERVER_CONFIG.allowClientRemoveRules,
+    },
+  },
+})
 
 // Setup defaults
-if (!configStore.has("serverPort")) {
-  configStore.set("serverPort", 9090)
+if (!config.has("serverPort")) {
+  config.set("serverPort", 9090)
 }
-if (!configStore.has("commandHistory")) {
-  configStore.set("commandHistory", 500)
+if (!config.has("commandHistory")) {
+  config.set("commandHistory", 500)
+}
+if (!config.has("mcpPort")) {
+  config.set("mcpPort", 4567)
 }
 
-export default configStore
+export default config

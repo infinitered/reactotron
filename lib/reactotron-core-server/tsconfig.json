@@ -3,7 +3,6 @@
   "compilerOptions": {
     "allowJs": false,
     "declaration": true,
-    "declarationDir": "dist/types",
     "rootDir": ".",
     "emitDeclarationOnly": true,
     "emitDecoratorMetadata": true,
@@ -17,8 +16,8 @@
     "noUnusedLocals": true,
     "sourceMap": true,
     "target": "es5",
-    "esModuleInterop": true
+    "esModuleInterop": true,
   },
   "exclude": ["node_modules"],
-  "include": ["src", "test"]
+  "include": ["src", "test"],
 }

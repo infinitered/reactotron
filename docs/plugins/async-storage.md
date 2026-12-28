@@ -26,10 +26,12 @@ And you're done! Now you can see your AsyncStorage in Reactotron.
 
 ## Advanced Usage
 
-`asyncStorage()` also accepts an object with an `ignore` key. The value is an array of strings you would like to prevent sending to Reactotron.
+`asyncStorage()` accepts an `ignore` array of strings and regular expressions. Reactotron skips keys that match any entry in the array.
+
+Strings match whole keys. Use a regular expression for a partial match, such as `/^debug_/` for keys starting with `debug_` or `/temp/` for keys containing `temp`.
 
 ```js
 asyncStorage({
-  ignore: ["secret"],
+  ignore: ["secret", /^debug_/, /temp/],
 })
 ```

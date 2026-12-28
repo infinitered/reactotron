@@ -6,16 +6,17 @@ import {
   MdEject as IconStatusCancelled,
   MdError as IconStatusRejected,
 } from "react-icons/md"
+import type { SagaTaskCompleteChild, SagaTaskCompletePayload } from "reactotron-core-contract"
 
 import TimelineCommand from "../../components/TimelineCommand"
 import ContentView from "../../components/ContentView"
 import { TimelineCommandProps } from "../BaseCommand"
 
-const STATUS_MAP = {
-  RESOLVED: <IconStatusResolved size={18} />,
-  REJECTED: <IconStatusRejected />,
-  CANCELLED: <IconStatusCancelled />,
-}
+const STATUS_MAP = new Map<string, React.ReactElement>([
+  ["RESOLVED", <IconStatusResolved key="resolved" size={18} />],
+  ["REJECTED", <IconStatusRejected key="rejected" />],
+  ["CANCELLED", <IconStatusCancelled key="cancelled" />],
+])
 
 const EffectTitle = styled.div`
   display: flex;
@@ -68,27 +69,6 @@ const EffectDescription = styled.div`
   padding-bottom: 4px;
 `
 
-export interface SagaTaskCompleteChild {
-  depth: number
-  description: string
-  duration: number
-  effectId: number
-  extra: { type: string }
-  name: string
-  parentEffectId: number
-  result: { type: string }
-  status: string
-  winner: any
-  loser: any
-}
-
-export interface SagaTaskCompletePayload {
-  children: SagaTaskCompleteChild[]
-  description: any // TODO: ¯\_(ツ)_/¯
-  duration: number
-  triggerType: string
-}
-
 interface Props extends TimelineCommandProps<SagaTaskCompletePayload> {
   isDetailsOpen: boolean
   setIsDetailsOpen: (isDetailsOpen: boolean) => void
@@ -115,7 +95,7 @@ function renderEffect(effect: SagaTaskCompleteChild, isDetailsOpen: boolean) {
     <EffectContainer key={`effect-${effect.effectId}`}>
       <EffectNameContainer>
         <EffectName $depth={depth} $isLoser={loser || status === "CANCELLED"}>
-          <EffectStatus>{STATUS_MAP[status]}</EffectStatus>
+          <EffectStatus>{STATUS_MAP.get(status)}</EffectStatus>
           {name}
         </EffectName>
       </EffectNameContainer>
@@ -145,8 +125,20 @@ const SagaTaskCompleteCommand: FunctionComponent<Props> = ({
   const { payload, date, deltaTime } = command
 
   const toolbar = buildToolbar(isDetailsOpen, setIsDetailsOpen)
+  const children =
+    isOpen && Array.isArray(payload.children)
+      ? payload.children.filter(
+          (effect) =>
+            typeof effect?.name === "string" &&
+            Number.isFinite(effect.effectId) &&
+            Number.isFinite(effect.depth) &&
+            Number.isFinite(effect.duration) &&
+            typeof effect.status === "string" &&
+            (effect.description == null || typeof effect.description === "string")
+        )
+      : []
 
-  const effectTitle = `${payload.children.length} Effect${payload.children.length === 1 ? "" : "s"}`
+  const effectTitle = `${children.length} Effect${children.length === 1 ? "" : "s"}`
 
   return (
     <TimelineCommand
@@ -166,7 +158,7 @@ const SagaTaskCompleteCommand: FunctionComponent<Props> = ({
           <DurationMs>ms</DurationMs>
         </Duration>
       </EffectTitle>
-      {payload.children.map((effect) => renderEffect(effect, isDetailsOpen))}
+      {children.map((effect) => renderEffect(effect, isDetailsOpen))}
     </TimelineCommand>
   )
 }

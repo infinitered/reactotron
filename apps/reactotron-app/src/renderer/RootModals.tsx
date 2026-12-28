@@ -9,6 +9,7 @@ import {
 import configStore from "./config"
 import StandaloneContext from "./contexts/Standalone"
 import { getServerStatusData } from "./components/SideBar/Sidebar"
+import McpSettingsModal from "./components/McpSettingsModal"
 
 function RootModals() {
   const {
@@ -26,9 +27,14 @@ function RootModals() {
     closeDiagnosticModal,
   } = useContext(ReactotronContext)
   const { addSubscription } = useContext(StateContext)
-  const { serverStatus } = useContext(StandaloneContext)
+  const {
+    serverStatus,
+    mcpSettingsOpen,
+    closeMcpSettings,
+    mcpRedactionConfig,
+    updateMcpRedactionConfig,
+  } = useContext(StandaloneContext)
   const { serverStatusText } = getServerStatusData(serverStatus)
-
 
   const dispatchAction = (action: any) => {
     sendCommand("state.action.dispatch", { action })
@@ -58,14 +64,18 @@ function RootModals() {
       />
       <DiagnosticModal
         isOpen={isDiagnosticModalOpen}
-        onClose={() => {
-          closeDiagnosticModal()
-        }}
-        port={configStore.get("serverPort") as string}
+        onClose={closeDiagnosticModal}
+        port={configStore.get("serverPort")}
         serverStatusText={serverStatusText}
         onRefresh={() => {
           window.location.reload()
         }}
+      />
+      <McpSettingsModal
+        isOpen={mcpSettingsOpen}
+        onClose={closeMcpSettings}
+        config={mcpRedactionConfig}
+        onUpdate={updateMcpRedactionConfig}
       />
     </>
   )

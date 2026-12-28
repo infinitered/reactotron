@@ -6,7 +6,7 @@ title: react
 
 ## Installing Reactotron.app
 
-Let’s [download the desktop app](https://github.com/infinitered/reactotron/releases?q=reactotron-app&expanded=true) to start. You can download for Linux, Windows, and Mac.
+Let’s [download the desktop app](https://github.com/infinitered/reactotron/releases?q=reactotron-app&expanded=true) to start. Expand `reactotron-app` release to download the latest version for Linux, Windows, and Mac.
 
 Unzip & run.
 
@@ -142,8 +142,6 @@ Hooking up to redux requires some [additional set up](../plugins/redux.md).
 Well, at this point, we have a complicated version of `console.log`.
 
 Where Reactotron starts to shine is when you start plugging into [Redux](../plugins/redux.md), tracking global errors, and watching network requests.
-
-Check out our [Demo](https://github.com/infinitered/reactotron/tree/master/examples/demo-react-js) for more goodies.
 
 ![Demo Web App](./images/react-js/react-demo-js.jpg)
 

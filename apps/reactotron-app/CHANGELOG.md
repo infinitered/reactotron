@@ -2,6 +2,167 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+### [3.11.1](https://github.com/infinitered/reactotron/compare/reactotron-app@3.11.0...reactotron-app@3.11.1) (2026-12-28)
+
+### Dependency Updates
+
+* `reactotron-core-ui` updated to version `2.7.0`
+* `reactotron-mcp` updated to version `0.1.0`
+
+### Bug Fixes
+
+* **ci:** release the desktop app when a shipped library changes ([#1631](https://github.com/infinitered/reactotron/issues/1631)) ([9473adf](https://github.com/infinitered/reactotron/commit/9473adf4aaa9962e2a6b64bfe346ba7b1dca797a))
+* **reactotron-app:** filter custom commands by connection ([#1617](https://github.com/infinitered/reactotron/issues/1617)) [skip ci] ([1aa97b8](https://github.com/infinitered/reactotron/commit/1aa97b81e90675e14788f4631e9f196e57b9a5e8))
+* **reactotron-app:** preserve wildcard and MCP subscription rows ([#1632](https://github.com/infinitered/reactotron/issues/1632)) ([02961c2](https://github.com/infinitered/reactotron/commit/02961c2f9e6d6fab71e377e96d532984fd747cf4))
+* **reactotron-app:** remove stale subscription rows immediately ([#1626](https://github.com/infinitered/reactotron/issues/1626)) ([04b9318](https://github.com/infinitered/reactotron/commit/04b9318d798dd700bbbdd2f9696e7e75cf7ec5ea))
+* **reactotron-app:** skip AppleDouble artifacts ([#1620](https://github.com/infinitered/reactotron/issues/1620)) [skip ci] ([6900604](https://github.com/infinitered/reactotron/commit/6900604e8b3644fe84506eaa250f573646bb8025)), closes [#1329](https://github.com/infinitered/reactotron/issues/1329)
+
+## [3.11.0](https://github.com/infinitered/reactotron/compare/reactotron-app@3.10.0...reactotron-app@3.11.0) (2026-05-28)
+
+
+### Features
+
+* add MCP redaction filtering for sensitive data ([#1607](https://github.com/infinitered/reactotron/issues/1607)) ([c0a72de](https://github.com/infinitered/reactotron/commit/c0a72deabcf40fc2a80c2aed727f86abbb0c807a))
+
+## [3.10.0](https://github.com/infinitered/reactotron/compare/reactotron-app@3.9.0...reactotron-app@3.10.0) (2026-04-06)
+
+
+### Features
+
+* **reactotron-app:** add copy button for nested objects in API response ([ab13fa4](https://github.com/infinitered/reactotron/commit/ab13fa4257a2f7a15e28cbda96c0da727fe17b12))
+
+## [3.9.0](https://github.com/infinitered/reactotron/compare/reactotron-app@3.8.2...reactotron-app@3.9.0) (2026-03-30)
+
+
+### Features
+
+* add MCP server for Claude Code integration ([#1598](https://github.com/infinitered/reactotron/issues/1598)) ([5aba55f](https://github.com/infinitered/reactotron/commit/5aba55fb97d80a69e8176f4c46588937fb507848))
+
+
+### Bug Fixes
+
+* **reactotron-app:** give the package description a glow-up ([#1603](https://github.com/infinitered/reactotron/issues/1603)) ([0250737](https://github.com/infinitered/reactotron/commit/0250737e966c3ba090d47dc4d77acbc9f0b870e9))
+
+### [3.8.2](https://github.com/infinitered/reactotron/compare/reactotron-app@3.8.1...reactotron-app@3.8.2) (2025-10-01)
+
+### [3.8.1](https://github.com/infinitered/reactotron/compare/reactotron-app@3.8.0...reactotron-app@3.8.1) (2025-10-01)
+
+## [3.8.0](https://github.com/infinitered/reactotron/compare/reactotron-app@3.7.8...reactotron-app@3.8.0) (2025-09-16)
+
+
+### Features
+
+* **reactotron-app:** add exports for timeline logs ([#1533](https://github.com/infinitered/reactotron/issues/1533) by [@denis-remitly](https://github.com/denis-remitly)) ([88be6b8](https://github.com/infinitered/reactotron/commit/88be6b839f9ff807a87a0fef4d9d31ccc3250f79))
+
+
+### Bug Fixes
+
+* **reactotron-core-ui:** Move commandListener callbacks outside of render cycle ([#1544](https://github.com/infinitered/reactotron/issues/1544) by [@jamonholmgren](https://github.com/jamonholmgren)) ([a4bbe6d](https://github.com/infinitered/reactotron/commit/a4bbe6dd302550d16a403d063f2cdd906f048303))
+
+### [3.7.8](https://github.com/infinitered/reactotron/compare/reactotron-app@3.7.7...reactotron-app@3.7.8) (2025-03-17)
+
+
+### Bug Fixes
+
+* **reactotron-app:** fix unescaped regex symbols crash ([#1550](https://github.com/infinitered/reactotron/issues/1550) by [@camilossantos2809](https://github.com/camilossantos2809)) ([0ecaa1d](https://github.com/infinitered/reactotron/commit/0ecaa1dd0c89afa869bc80c05fd21356562bfc7b)), closes [#1541](https://github.com/infinitered/reactotron/issues/1541)
+
+### [3.7.7](https://github.com/infinitered/reactotron/compare/reactotron-app@3.7.6...reactotron-app@3.7.7) (2025-03-01)
+
+### [3.7.6](https://github.com/infinitered/reactotron/compare/reactotron-app@3.7.5...reactotron-app@3.7.6) (2025-02-12)
+
+### [3.7.5](https://github.com/infinitered/reactotron/compare/reactotron-app@3.7.4...reactotron-app@3.7.5) (2025-02-03)
+
+### [3.7.4](https://github.com/infinitered/reactotron/compare/reactotron-app@3.7.3...reactotron-app@3.7.4) (2024-11-14)
+
+
+### Bug Fixes
+
+* Removing react-native-flipper ([#1524](https://github.com/infinitered/reactotron/issues/1524)) ([b1e7022](https://github.com/infinitered/reactotron/commit/b1e7022f8dab52896bc0f058bc877ae767bf1aee)), closes [#1333](https://github.com/infinitered/reactotron/issues/1333)
+
+### [3.7.3](https://github.com/infinitered/reactotron/compare/reactotron-app@3.7.2...reactotron-app@3.7.3) (2024-10-17)
+
+
+### Bug Fixes
+
+* **reactotron-app:** proper separators in view menu ([#1492](https://github.com/infinitered/reactotron/issues/1492) by @DIntriglia) ([39893d8](https://github.com/infinitered/reactotron/commit/39893d8f6ed8b614e83a414325233bf752074dbb))
+* **reactotron-app:** Timeline empty state improvements ([#1395](https://github.com/infinitered/reactotron/issues/1395) by [@carlinisaacson](https://github.com/carlinisaacson)) ([f1472d7](https://github.com/infinitered/reactotron/commit/f1472d7863e9640efa74203608769b14b641deec))
+
+### [3.7.2](https://github.com/infinitered/reactotron/compare/reactotron-app@3.7.1...reactotron-app@3.7.2) (2024-08-26)
+
+### [3.7.1](https://github.com/infinitered/reactotron/compare/reactotron-app@3.7.0...reactotron-app@3.7.1) (2024-04-04)
+
+## [3.7.0](https://github.com/infinitered/reactotron/compare/reactotron-app@3.6.2...reactotron-app@3.7.0) (2024-02-16)
+
+
+### Features
+
+* **reactotron-app:** Timeline deep-search ([#1417](https://github.com/infinitered/reactotron/issues/1417)) ([8d0e952](https://github.com/infinitered/reactotron/commit/8d0e9525ac30e895f38a0c2f99eeda155c14527f)), closes [#1181](https://github.com/infinitered/reactotron/issues/1181)
+
+### [3.6.2](https://github.com/infinitered/reactotron/compare/reactotron-app@3.6.1...reactotron-app@3.6.2) (2024-02-14)
+
+## [3.6.1](https://github.com/infinitered/reactotron/compare/reactotron-app@3.6.0...reactotron-app@3.6.1) (2024-02-14)
+
+
+### Bug Fixes
+
+* **reactotron-app:** added min width and height of electron window ([#1429](https://github.com/infinitered/reactotron/issues/1429)) ([a4467a2](https://github.com/infinitered/reactotron/commit/a4467a2d42a0532627d946578101379fe827436c))
+
+## [3.6.0](https://github.com/infinitered/reactotron/compare/reactotron-app@3.5.1...reactotron-app@3.6.0) (2024-02-14)
+
+
+### Features
+
+* **example-app:** Add a LOT of functionality to the demo app ([#1424](https://github.com/infinitered/reactotron/issues/1424)) [skip ci] ([41a539c](https://github.com/infinitered/reactotron/commit/41a539c7e56e968a83ca61b100468f5267865ddd))
+* **reactotron-app:** Added Electron BrowserWindow title for Linux users ([#1425](https://github.com/infinitered/reactotron/issues/1425)) ([726f255](https://github.com/infinitered/reactotron/commit/726f255412322598717f59f10d73ea7b4279f467))
+
+### [3.5.1](https://github.com/infinitered/reactotron/compare/reactotron-app@3.5.0...reactotron-app@3.5.1) (2024-01-25)
+
+## [3.5.0](https://github.com/infinitered/reactotron/compare/reactotron-app@3.4.0...reactotron-app@3.5.0) (2024-01-24)
+
+
+### Features
+
+* **reactotron-app:** Close the timeline search on 2nd “X” press ([#1418](https://github.com/infinitered/reactotron/issues/1418)) ([8e97074](https://github.com/infinitered/reactotron/commit/8e970743f50a54c6d3b411024e929b9a33dbcbe2)), closes [#1394](https://github.com/infinitered/reactotron/issues/1394)
+
+## [3.4.0](https://github.com/infinitered/reactotron/compare/reactotron-app@3.3.1...reactotron-app@3.4.0) (2024-01-24)
+
+
+### Features
+
+* **reactotron-app:** Adds tooltips to state snapshot item commands. ([#1386](https://github.com/infinitered/reactotron/issues/1386)) ([96891ac](https://github.com/infinitered/reactotron/commit/96891ac1ef94b63e0e5b292da3b5ddaa0e87e363))
+
+### [3.3.1](https://github.com/infinitered/reactotron/compare/reactotron-app@3.3.0...reactotron-app@3.3.1) (2024-01-23)
+
+## [3.3.0](https://github.com/infinitered/reactotron/compare/reactotron-app@3.2.0...reactotron-app@3.3.0) (2024-01-17)
+
+
+### Features
+
+* make home screen default route when app starts up ([#1393](https://github.com/infinitered/reactotron/issues/1393)) ([b78afb8](https://github.com/infinitered/reactotron/commit/b78afb89ba8e5e4805f07c7bc4dd6d9e3dd9e989))
+
+## [3.2.0](https://github.com/infinitered/reactotron/compare/reactotron-app@3.1.4...reactotron-app@3.2.0) (2024-01-15)
+
+
+### Features
+
+* **reactotron-app:** Move android devices from Help to Home ([#1396](https://github.com/infinitered/reactotron/issues/1396)) ([e7547c6](https://github.com/infinitered/reactotron/commit/e7547c6f36789e089bc2cfe1964e413268be2d05))
+
+### [3.1.4](https://github.com/infinitered/reactotron/compare/reactotron-app@3.1.3...reactotron-app@3.1.4) (2023-12-22)
+
+
+### Features
+
+* Zoom font size with cmd+ and cmd- ([#1361](https://github.com/infinitered/reactotron/issues/1361)) ([51658ac](https://github.com/infinitered/reactotron/commit/51658ac8447acb56b7bbb0f64f14ebc59c21bae4))
+
+### [3.1.3](https://github.com/infinitered/reactotron/compare/reactotron-app@3.1.2...reactotron-app@3.1.3) (2023-12-19)
+
+### [3.1.2](https://github.com/infinitered/reactotron/compare/reactotron-app@3.1.1...reactotron-app@3.1.2) (2023-12-19)
+
+
+### Bug Fixes
+
+* **app:** docs link ([#1372](https://github.com/infinitered/reactotron/issues/1372) by [@frankcalise](https://github.com/frankcalise)) ([f3c75a6](https://github.com/infinitered/reactotron/commit/f3c75a6d6e7d5b8098987c09a28e5f0d9720b352))
+
 ### [3.1.1](https://github.com/infinitered/reactotron/compare/reactotron-app@3.1.0...reactotron-app@3.1.1) (2023-12-13)
 
 ## [3.1.0](https://github.com/infinitered/reactotron/compare/reactotron-app@3.0.0...reactotron-app@3.1.0) (2023-12-08)

@@ -30,7 +30,6 @@ interface ContextProps extends Props {
   isDiagnosticModalOpen: boolean
   openDiagnosticModal: () => void
   closeDiagnosticModal: () => void
-
 }
 
 const ReactotronContext = React.createContext<ContextProps>({

@@ -15,7 +15,7 @@
     "skipDefaultLibCheck": true,
     "baseUrl": ".",
     "paths": {},
-    "typeRoots": ["node_modules/@types", "types"],
+    "typeRoots": ["node_modules/@types"],
     "esModuleInterop": true
   },
   "exclude": ["node_modules", "tmp"]

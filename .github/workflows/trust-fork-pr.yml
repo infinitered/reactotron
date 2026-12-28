@@ -1,0 +1,37 @@
+name: Trust Fork PR
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "PR number to trust"
+        required: true
+      head_sha:
+        description: "Full SHA of the commit you reviewed"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  trust-fork:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Push the reviewed commit to a trusted branch
+        shell: bash
+        env:
+          PR_NUMBER: ${{ inputs.pr_number }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+        run: |
+          git fetch origin "refs/pull/${PR_NUMBER}/head"
+          actual=$(git rev-parse FETCH_HEAD)
+          if [[ $actual != "$HEAD_SHA" ]]; then
+            echo "::error::PR #${PR_NUMBER} is at ${actual}, not ${HEAD_SHA}. Review that commit and run again."
+            exit 1
+          fi
+          git push origin "${actual}:refs/heads/temp-ci-trusted-fork-$(date +%s)-${GITHUB_RUN_ID}"

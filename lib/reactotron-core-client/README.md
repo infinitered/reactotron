@@ -1,10 +1,8 @@
 # reactotron-core-client
 
-[![Greenkeeper badge](https://badges.greenkeeper.io/infinitered/reactotron-core-client.svg)](https://greenkeeper.io/)
+This provides the core functionality of the clients allowing it to talk to the server.
 
-This provides the core functionality of the clients allowing it talk to talk to the server.
-
-It is used by `reactotron-react-dom` and `reactotron-react-native`.
+It is used by `reactotron-react-js` and `reactotron-react-native`.
 
 # Usage
 
@@ -249,7 +247,7 @@ and is a `data-uri`. This means, an ordinary http link will work, but as will em
 
 ```json
 {
-  "uri": "http://placekitten.com/g/400/400",
+  "uri": "https://cataas.com/cat?width=400&height=400",
   "preview": "placekitten.com!",
   "filename": "cat.jpg",
   "width": 400,
@@ -425,7 +423,7 @@ Sent from the client to the server to provide a way to show "custom" commands.
     "salad": true
   },
   "image": {
-    "uri": "http://placekitten.com/g/400/400"
+    "uri": "https://cataas.com/cat?width=400&height=400"
   },
   "important": true,
   "preview": "What's in my appetizer?"
@@ -435,7 +433,7 @@ Sent from the client to the server to provide a way to show "custom" commands.
 # Plugins
 
 Reactotron is extensible via plugins. You add plugins by calling the `use`
-function on the the client.
+function on the client.
 
 A plugin looks like this:
 

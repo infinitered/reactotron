@@ -4,7 +4,6 @@
     "rootDir": ".",
     "allowJs": false,
     "declaration": true,
-    "declarationDir": "dist/types",
     "emitDeclarationOnly": true,
     "allowSyntheticDefaultImports": true,
     "module": "esnext",
@@ -16,8 +15,8 @@
     "target": "es5",
     "lib": ["dom", "es2017"],
     "types": ["react", "jest"],
-    "esModuleInterop": true
+    "esModuleInterop": true,
   },
   "exclude": ["node_modules"],
-  "include": ["src"]
+  "include": ["src"],
 }

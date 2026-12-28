@@ -44,16 +44,16 @@ function reactotronReducer(state: ReactotronState, action: ReactotronAction) {
         ...state,
         isSubscriptionModalOpen: false,
       }
-      case ReactotronActionType.DiagnosticModalOpen:
-        return {
-          ...state,
-          isDiagnosticModalOpen: true,
-        }
-      case ReactotronActionType.DiagnosticModalClose:
-        return {
-          ...state,
-          isDiagnosticModalOpen: false,
-        }
+    case ReactotronActionType.DiagnosticModalOpen:
+      return {
+        ...state,
+        isDiagnosticModalOpen: true,
+      }
+    case ReactotronActionType.DiagnosticModalClose:
+      return {
+        ...state,
+        isDiagnosticModalOpen: false,
+      }
     default:
       return state
   }
@@ -106,15 +106,15 @@ function useReactotron() {
 
   return {
     isDispatchModalOpen: state.isDispatchModalOpen,
-    isDiagnosticModalOpen: state.isDiagnosticModalOpen,
     dispatchModalInitialAction: state.dispatchModalInitialAction,
     openDispatchModal,
     closeDispatchModal,
     isSubscriptionModalOpen: state.isSubscriptionModalOpen,
     openSubscriptionModal,
     closeSubscriptionModal,
+    isDiagnosticModalOpen: state.isDiagnosticModalOpen,
     openDiagnosticModal,
-    closeDiagnosticModal
+    closeDiagnosticModal,
   }
 }
 

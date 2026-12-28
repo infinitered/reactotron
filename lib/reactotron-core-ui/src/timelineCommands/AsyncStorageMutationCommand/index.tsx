@@ -1,13 +1,10 @@
 import React, { FunctionComponent } from "react"
+import type { AsyncStorageMutationPayload } from "reactotron-core-contract"
 
 import TimelineCommand from "../../components/TimelineCommand"
-import makeTable from "../../utils/makeTable"
+import { KeyContainer, RowContainer, ValueContainer } from "../../utils/makeTable"
 import { TimelineCommandProps, buildTimelineCommand } from "../BaseCommand"
-
-interface AsyncStorageMutationPayload {
-  action: string
-  data: any
-}
+import { makeTableWithContentView } from "../../components/ContentView"
 
 interface Props extends TimelineCommandProps<AsyncStorageMutationPayload> {}
 
@@ -15,8 +12,9 @@ const AsyncStorageMutationCommand: FunctionComponent<Props> = ({ command, isOpen
   const { payload, date, deltaTime } = command
 
   let preview = payload.action
+  const hasKey = payload.data !== null && typeof payload.data === "object" && "key" in payload.data
 
-  if (["setItem", "removeItem", "mergeItem"].indexOf(payload.action) > -1) {
+  if (["setItem", "removeItem", "mergeItem"].indexOf(payload.action) > -1 && hasKey) {
     preview = `${payload.action}: ${payload.data.key}`
   }
 
@@ -29,7 +27,13 @@ const AsyncStorageMutationCommand: FunctionComponent<Props> = ({ command, isOpen
       isOpen={isOpen}
       setIsOpen={setIsOpen}
     >
-      {makeTable(payload.data)}
+      {payload.action && (
+        <RowContainer key={"action"}>
+          <KeyContainer>action</KeyContainer>
+          <ValueContainer $value={payload.action}>{payload.action}</ValueContainer>
+        </RowContainer>
+      )}
+      {makeTableWithContentView(payload.data)}
     </TimelineCommand>
   )
 }
