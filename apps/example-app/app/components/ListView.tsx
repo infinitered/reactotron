@@ -1,9 +1,9 @@
 import React, { forwardRef, PropsWithoutRef } from "react"
 import { FlatList } from "react-native"
 import { isRTL } from "app/i18n"
-import { FlashList, FlashListProps } from "@shopify/flash-list"
+import { FlashList, FlashListProps, FlashListRef } from "@shopify/flash-list"
 
-export type ListViewRef<T> = FlashList<T> | FlatList<T>
+export type ListViewRef<T> = FlashListRef<T> | FlatList<T>
 
 export type ListViewProps<T> = PropsWithoutRef<FlashListProps<T>>
 
@@ -31,8 +31,8 @@ const ListViewComponent = forwardRef(
   <T,>(props: ListViewProps<T>, ref: React.ForwardedRef<ListViewRef<T>>) => {
     const ListComponentWrapper = isRTL ? FlatList : FlashList
 
-    return <ListComponentWrapper {...props} ref={ref} />
-  },
+    return <ListComponentWrapper {...(props as any)} ref={ref as any} />
+  }
 )
 
 ListViewComponent.displayName = "ListView"
@@ -40,5 +40,5 @@ ListViewComponent.displayName = "ListView"
 export const ListView = ListViewComponent as <T>(
   props: ListViewProps<T> & {
     ref?: React.RefObject<ListViewRef<T>>
-  },
+  }
 ) => React.ReactElement

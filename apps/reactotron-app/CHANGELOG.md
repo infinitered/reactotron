@@ -2,6 +2,21 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+### [3.11.1](https://github.com/infinitered/reactotron/compare/reactotron-app@3.11.0...reactotron-app@3.11.1) (2026-12-28)
+
+### Dependency Updates
+
+* `reactotron-core-ui` updated to version `2.7.0`
+* `reactotron-mcp` updated to version `0.1.0`
+
+### Bug Fixes
+
+* **ci:** release the desktop app when a shipped library changes ([#1631](https://github.com/infinitered/reactotron/issues/1631)) ([9473adf](https://github.com/infinitered/reactotron/commit/9473adf4aaa9962e2a6b64bfe346ba7b1dca797a))
+* **reactotron-app:** filter custom commands by connection ([#1617](https://github.com/infinitered/reactotron/issues/1617)) [skip ci] ([1aa97b8](https://github.com/infinitered/reactotron/commit/1aa97b81e90675e14788f4631e9f196e57b9a5e8))
+* **reactotron-app:** preserve wildcard and MCP subscription rows ([#1632](https://github.com/infinitered/reactotron/issues/1632)) ([02961c2](https://github.com/infinitered/reactotron/commit/02961c2f9e6d6fab71e377e96d532984fd747cf4))
+* **reactotron-app:** remove stale subscription rows immediately ([#1626](https://github.com/infinitered/reactotron/issues/1626)) ([04b9318](https://github.com/infinitered/reactotron/commit/04b9318d798dd700bbbdd2f9696e7e75cf7ec5ea))
+* **reactotron-app:** skip AppleDouble artifacts ([#1620](https://github.com/infinitered/reactotron/issues/1620)) [skip ci] ([6900604](https://github.com/infinitered/reactotron/commit/6900604e8b3644fe84506eaa250f573646bb8025)), closes [#1329](https://github.com/infinitered/reactotron/issues/1329)
+
 ## [3.11.0](https://github.com/infinitered/reactotron/compare/reactotron-app@3.10.0...reactotron-app@3.11.0) (2026-05-28)
 
 

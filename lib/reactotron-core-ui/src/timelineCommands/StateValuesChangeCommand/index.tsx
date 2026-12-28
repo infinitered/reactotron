@@ -2,6 +2,7 @@ import React, { FunctionComponent } from "react"
 
 import TimelineCommand from "../../components/TimelineCommand"
 import ContentView from "../../components/ContentView"
+import { isObject } from "../../utils/isObject"
 import { TimelineCommandProps, buildTimelineCommand } from "../BaseCommand"
 
 interface StateValuesChangePayload {
@@ -16,9 +17,9 @@ interface Props extends TimelineCommandProps<StateValuesChangePayload> {}
 const StateValuesChangeCommand: FunctionComponent<Props> = ({ command, isOpen, setIsOpen }) => {
   const { payload, date, deltaTime } = command
 
-  const hasChanged = !!payload.changed && !Array.isArray(payload.changed)
-  const hasAdded = !!payload.added && !Array.isArray(payload.added)
-  const hasRemoved = !!payload.removed && !Array.isArray(payload.removed)
+  const hasChanged = isObject(payload.changed)
+  const hasAdded = isObject(payload.added)
+  const hasRemoved = isObject(payload.removed)
 
   const changes = []
 

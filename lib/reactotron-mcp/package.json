@@ -26,11 +26,12 @@
     "build": "tsup",
     "clean": "rimraf ./dist",
     "test": "jest",
+    "ci:test": "yarn test --runInBand",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.27.0",
-    "zod": "^4.3.0"
+    "@modelcontextprotocol/sdk": "^1.32.0",
+    "zod": "^4.6.6"
   },
   "peerDependencies": {
     "reactotron-core-contract": "workspace:*",
