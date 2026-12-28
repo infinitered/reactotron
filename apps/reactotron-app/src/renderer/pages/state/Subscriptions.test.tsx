@@ -1,7 +1,7 @@
 import React, { useState } from "react"
 import { fireEvent, render, screen } from "@testing-library/react"
 import { ThemeProvider } from "styled-components"
-import { CommandType } from "reactotron-core-contract"
+import { CommandType, type Command } from "reactotron-core-contract"
 import { ReactotronContext, StateContext } from "reactotron-core-ui"
 
 import Subscriptions from "./Subscriptions"
@@ -35,7 +35,7 @@ jest.mock("../help/components/Keybind", () => ({
   getPlatformSequence: () => null,
 }))
 
-const commands = [
+const commands: Pick<Command<"state.values.change">, "type" | "payload">[] = [
   {
     type: CommandType.StateValuesChange,
     payload: {
@@ -47,15 +47,24 @@ const commands = [
   },
 ]
 
-function TestSubscriptions() {
-  const [subscriptions, setSubscriptions] = useState(["missing", "present"])
+function TestSubscriptions({
+  initialSubscriptions = ["missing", "present"],
+  receivedCommands = commands,
+}: {
+  initialSubscriptions?: string[]
+  receivedCommands?: typeof commands
+}) {
+  const [subscriptions, setSubscriptions] = useState(initialSubscriptions)
 
   return (
     <ThemeProvider theme={{ line: "", tag: "", foreground: "" }}>
       <ReactotronContext.Provider
-        value={{ commands, openSubscriptionModal: jest.fn() } as unknown as React.ContextType<
-          typeof ReactotronContext
-        >}
+        value={
+          {
+            commands: receivedCommands,
+            openSubscriptionModal: jest.fn(),
+          } as unknown as React.ContextType<typeof ReactotronContext>
+        }
       >
         <StateContext.Provider
           value={
@@ -90,4 +99,41 @@ it("clears subscription rows without waiting for another client update", () => {
   fireEvent.click(screen.getByText("Clear"))
 
   expect(screen.getByText("No Subscriptions")).toBeTruthy()
+})
+
+it.each([
+  { subscriptions: ["repo.*"], path: "repo.name", value: "Reactotron" },
+  { subscriptions: ["*"], path: "", value: "root state" },
+  { subscriptions: [], path: "repo.name", value: "MCP subscription" },
+])("shows client values for $value", ({ subscriptions, path, value }) => {
+  render(
+    <TestSubscriptions
+      initialSubscriptions={subscriptions}
+      receivedCommands={[
+        { type: CommandType.StateValuesChange, payload: { changes: [{ path, value }] } },
+      ]}
+    />
+  )
+
+  expect(screen.getByText(value)).toBeTruthy()
+})
+
+it("shows fresh subscription values after clearing the previous rows", () => {
+  const { rerender } = render(<TestSubscriptions />)
+  fireEvent.click(screen.getByText("Clear"))
+  expect(screen.getByText("No Subscriptions")).toBeTruthy()
+
+  rerender(
+    <TestSubscriptions
+      receivedCommands={[
+        {
+          type: CommandType.StateValuesChange,
+          payload: { changes: [{ path: "present", value: 43 }] },
+        },
+        ...commands,
+      ]}
+    />
+  )
+
+  expect(screen.getByText("43")).toBeTruthy()
 })
