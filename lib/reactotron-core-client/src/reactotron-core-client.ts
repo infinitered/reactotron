@@ -1,5 +1,5 @@
 import WebSocket from "ws"
-import type { Command, CommandTypeKey } from "reactotron-core-contract"
+import type { Command, CommandTypeKey, DisplayPayload } from "reactotron-core-contract"
 import validate from "./validate"
 import logger from "./plugins/logger"
 import image from "./plugins/image"
@@ -46,11 +46,7 @@ export interface Plugin<Client> extends LifeCycleMethods {
 
 export type PluginCreator<Client> = (client: Client) => Plugin<Client>
 
-interface DisplayConfig {
-  name: string
-  value?: object | string | number | boolean | null | undefined
-  preview?: string
-  image?: string | { uri: string }
+interface DisplayConfig extends DisplayPayload {
   important?: boolean
 }
 
@@ -103,7 +99,7 @@ export interface ReactotronCore {
     important?: boolean
   ) => void
   display: (config: DisplayConfig) => void
-  onCustomCommand: <Args extends CustomCommandArg[] = CustomCommand["args"]>(
+  onCustomCommand: <Args extends CustomCommandArg[] = Exclude<CustomCommand["args"], undefined>>(
     config: CustomCommand<Args>
   ) => () => void | ((config: string, optHandler?: () => void) => () => void)
   /**
@@ -163,9 +159,11 @@ function emptyPromise() {
   return Promise.resolve("")
 }
 
-export class ReactotronImpl implements ReactotronCore {
+export class ReactotronImpl
+  implements Omit<ReactotronCore, "options" | "plugins" | "configure" | "connect" | "use">
+{
   // the configuration options
-  options: ClientOptions<ReactotronCore>
+  options!: ClientOptions<ReactotronCore>
 
   /**
    * Are we connected to a server?
@@ -175,7 +173,7 @@ export class ReactotronImpl implements ReactotronCore {
   /**
    * The socket we're using.
    */
-  socket: WebSocket = null
+  socket: WebSocket = null as never
 
   /**
    * Available plugins.
@@ -223,7 +221,7 @@ export class ReactotronImpl implements ReactotronCore {
     // options get merged & validated before getting set
     const newOptions = Object.assign(
       {
-        createSocket: null,
+        createSocket: null as never,
         host: "localhost",
         port: 9090,
         name: "reactotron-core-client",
@@ -242,10 +240,11 @@ export class ReactotronImpl implements ReactotronCore {
 
     // if we have plugins, let's add them here
     if (Array.isArray(this.options.plugins)) {
-      this.options.plugins.forEach((p) => this.use(p))
+      this.options.plugins.forEach((p) => this.use(p as never))
     }
 
-    return this as this & InferFeaturesFromPlugins<this, ClientOptions<this>["plugins"]>
+    return this as this &
+      InferFeaturesFromPlugins<this, Exclude<ClientOptions<this>["plugins"], undefined>>
   }
 
   close() {
@@ -267,12 +266,13 @@ export class ReactotronImpl implements ReactotronCore {
       name,
       client = {},
       getClientId,
+      mcpRedaction,
     } = this.options
     const { onCommand, onConnect, onDisconnect } = this.options
 
     // establish a connection to the server
     const protocol = secure ? "wss" : "ws"
-    const socket = createSocket(`${protocol}://${host}:${port}`)
+    const socket = createSocket!(`${protocol}://${host}:${port}`)
 
     // fires when we talk to the server
     const onOpen = () => {
@@ -284,15 +284,16 @@ export class ReactotronImpl implements ReactotronCore {
 
       const getClientIdPromise = getClientId || emptyPromise
 
-      getClientIdPromise().then((clientId) => {
+      getClientIdPromise(name!).then((clientId) => {
         this.isReady = true
         // introduce ourselves
         this.send("client.intro", {
           environment,
           ...client,
-          name,
+          name: name!,
           clientId,
           reactotronCoreClientVersion: "REACTOTRON_CORE_CLIENT_VERSION",
+          ...(mcpRedaction ? { mcpRedaction } : {}),
         })
 
         // flush the send queue
@@ -354,7 +355,7 @@ export class ReactotronImpl implements ReactotronCore {
     }
 
     // this is ws style from require('ws') on node js
-    if ("on" in socket && socket.on) {
+    if ("on" in socket && socket.on!) {
       const nodeWebSocket = socket as WebSocket
       nodeWebSocket.on("open", onOpen)
       nodeWebSocket.on("close", onClose)
@@ -420,11 +421,11 @@ export class ReactotronImpl implements ReactotronCore {
    */
   display(config: DisplayConfig) {
     const { name, value, preview, image: img, important = false } = config
-    const payload = {
+    const payload: DisplayPayload = {
       name,
-      value: value || null,
-      preview: preview || null,
-      image: img || null,
+      value: value || undefined,
+      preview: preview || undefined,
+      image: img || undefined,
     }
     this.send("display", payload, important)
   }
@@ -463,7 +464,7 @@ export class ReactotronImpl implements ReactotronCore {
       // here's how we're going to inject these in
       const inject = (key: string) => {
         // grab the function
-        const featureFunction = plugin.features[key]
+        const featureFunction = plugin.features![key]
 
         // only functions may pass
         if (typeof featureFunction !== "function") {
@@ -496,20 +497,20 @@ export class ReactotronImpl implements ReactotronCore {
   onCustomCommand(config: CustomCommand | string, optHandler?: () => void): () => void {
     let command: string
     let handler: () => void
-    let title: string
-    let description: string
-    let args: CustomCommandArg[]
+    let title!: string
+    let description!: string
+    let args!: CustomCommandArg[]
 
     if (typeof config === "string") {
       command = config
-      handler = optHandler
+      handler = optHandler!
     } else {
       command = config.command
       handler = config.handler
 
-      title = config.title
-      description = config.description
-      args = config.args
+      title = config.title!
+      description = config.description!
+      args = config.args!
     }
 
     // Validations
@@ -530,14 +531,14 @@ export class ReactotronImpl implements ReactotronCore {
         this.customCommands = this.customCommands.filter((cc) => cc.id !== command.id)
 
         this.send("customCommand.unregister", {
-          id: command.id,
+          id: command.id!,
           command: command.command,
         })
       })
     }
 
     if (args) {
-      const argNames = []
+      const argNames = [] as string[]
 
       args.forEach((arg) => {
         if (!arg.name) {
@@ -571,7 +572,7 @@ export class ReactotronImpl implements ReactotronCore {
     this.customCommands.push(customHandler)
 
     this.send("customCommand.register", {
-      id: customHandler.id,
+      id: customHandler.id!,
       command: customHandler.command,
       title: customHandler.title,
       description: customHandler.description,
@@ -582,7 +583,7 @@ export class ReactotronImpl implements ReactotronCore {
       this.customCommands = this.customCommands.filter((cc) => cc.id !== customHandler.id)
 
       this.send("customCommand.unregister", {
-        id: customHandler.id,
+        id: customHandler.id!,
         command: customHandler.command,
       })
     }
@@ -594,5 +595,5 @@ export function createClient<Client extends ReactotronCore = ReactotronCore>(
   options?: ClientOptions<Client>
 ) {
   const client = new ReactotronImpl()
-  return client.configure(options as unknown) as unknown as Client
+  return client.configure(options as never) as unknown as Client
 }

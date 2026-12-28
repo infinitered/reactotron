@@ -12,7 +12,6 @@ import Timeline from "./pages/timeline"
 import Subscriptions from "./pages/state/Subscriptions"
 import Snapshots from "./pages/state/Snapshots"
 import Overlay from "./pages/reactNative/Overlay"
-import Storybook from "./pages/reactNative/Storybook"
 import CustomCommands from "./pages/customCommands"
 import Help from "./pages/help"
 
@@ -22,7 +21,6 @@ const AppContainer = styled.div`
   bottom: 0;
   left: 0;
   right: 0;
-
   display: flex;
   flex-direction: column;
   background-color: ${(props) => props.theme.background};
@@ -63,7 +61,6 @@ function App() {
 
                 {/* React Native */}
                 <Route path="/native/overlay" element={<Overlay />} />
-                <Route path="/native/storybook" element={<Storybook />} />
 
                 {/* Custom Commands */}
                 <Route path="/customCommands" element={<CustomCommands />} />

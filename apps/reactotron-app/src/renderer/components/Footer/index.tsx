@@ -5,8 +5,10 @@ import StandaloneContext from "../../contexts/Standalone"
 import Footer from "./Stateless"
 
 export default function ConnectedFooter() {
-  const { serverStatus, connections, selectedConnection, selectConnection } =
-    useContext(StandaloneContext)
+  const {
+    serverStatus, connections, selectedConnection, selectConnection,
+    mcpStatus, mcpPort, toggleMcp, mcpRedactionEnforced, openMcpSettings,
+  } = useContext(StandaloneContext)
   const [isOpen, setIsOpen] = useState(false)
 
   return (
@@ -17,6 +19,11 @@ export default function ConnectedFooter() {
       onChangeConnection={selectConnection}
       isOpen={isOpen}
       setIsOpen={setIsOpen}
+      mcpStatus={mcpStatus}
+      mcpPort={mcpPort}
+      onToggleMcp={toggleMcp}
+      mcpRedactionEnforced={mcpRedactionEnforced}
+      onOpenMcpSettings={openMcpSettings}
     />
   )
 }

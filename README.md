@@ -33,7 +33,7 @@ Reactotron on the left, demo React Native app on the right.
 
 ## Installation
 
-On the [Releases](https://github.com/infinitered/reactotron/releases?q=reactotron-app&expanded=true) page, you can find the latest version of:
+On the [Releases](https://github.com/infinitered/reactotron/releases?q=reactotron-app&expanded=true) page, navigate to the latest `reactotron-app` release to find the newest version of:
 
 - macOS (x64 & arm64)
 - Linux (32-bit & 64-bit)
@@ -57,9 +57,6 @@ On the [Releases](https://github.com/infinitered/reactotron/releases?q=reactotro
 - [**MST**](https://docs.infinite.red/reactotron/plugins/mst/)
 - [**Redux**](https://docs.infinite.red/reactotron/plugins/redux/)
 - [**Open in Editor**](https://docs.infinite.red/reactotron/plugins/open-in-editor/)
-- [**Storybook (only for React Native)**](https://docs.infinite.red/reactotron/plugins/storybook/) \
-   `reactotron-react-native` ships with [Storybook](https://storybook.js.org/).
-  This enables you to switch to Storybook from the Reactotron app.
 - [**Custom Commands**](https://docs.infinite.red/reactotron/custom-commands/)
 
 ## Tips and Tricks
@@ -68,7 +65,7 @@ On the [Releases](https://github.com/infinitered/reactotron/releases?q=reactotro
 
 ## Bug Reports
 
-When reporting problems with Reactotron, use the provided example app located in `app/example-app` to replicate the issue. This approach enables us to isolate and expedite the resolution of the problem.
+When reporting problems with Reactotron, use the provided example app located in `apps/example-app` to replicate the issue. This approach enables us to isolate and expedite the resolution of the problem.
 
 ## Want to contribute? Here are some helpful reading materials
 

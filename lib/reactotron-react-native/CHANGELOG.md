@@ -2,6 +2,102 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+### [5.3.1](https://github.com/infinitered/reactotron/compare/reactotron-react-native@5.3.0...reactotron-react-native@5.3.1) (2026-08-13)
+
+
+### Bug Fixes
+
+* **reactotron-react-native:** harden fetch interceptor error isolation and restore ([#1615](https://github.com/infinitered/reactotron/issues/1615)) ([11162d7](https://github.com/infinitered/reactotron/commit/11162d76b450d2edf15532bb88034bda88ab917e)), closes [#1613](https://github.com/infinitered/reactotron/issues/1613) [#1613](https://github.com/infinitered/reactotron/issues/1613) [#1613](https://github.com/infinitered/reactotron/issues/1613) [#1613](https://github.com/infinitered/reactotron/issues/1613) [expo#46397](https://github.com/infinitered/expo/issues/46397)
+
+## [5.3.0](https://github.com/infinitered/reactotron/compare/reactotron-react-native@5.2.0...reactotron-react-native@5.3.0) (2026-08-13)
+
+
+### Features
+
+* **reactotron-react-native:** track Expo expo/fetch in the networking plugin ([#1613](https://github.com/infinitered/reactotron/issues/1613)) ([78d7258](https://github.com/infinitered/reactotron/commit/78d7258b3b162902f3334c10ee13da6d10bf7093)), closes [#1612](https://github.com/infinitered/reactotron/issues/1612)
+
+## [5.2.0](https://github.com/infinitered/reactotron/compare/reactotron-react-native@5.1.18...reactotron-react-native@5.2.0) (2026-05-28)
+
+
+### Features
+
+* **reactotron-react-native:** re-export McpRedaction types for mcpRedaction config ([#1611](https://github.com/infinitered/reactotron/issues/1611)) ([51aa50a](https://github.com/infinitered/reactotron/commit/51aa50a1d6559d7aa0de95b77106d2e96fe5c24b))
+
+### [5.1.18](https://github.com/infinitered/reactotron/compare/reactotron-react-native@5.1.17...reactotron-react-native@5.1.18) (2025-10-13)
+
+
+### Bug Fixes
+
+* parseErrorStack export in reactotron-react-native ([#1588](https://github.com/infinitered/reactotron/issues/1588)) ([65dd6b7](https://github.com/infinitered/reactotron/commit/65dd6b7555c603c9029f6f24729cfbaeafeef0a7)), closes [#1573](https://github.com/infinitered/reactotron/issues/1573)
+
+### [5.1.17](https://github.com/infinitered/reactotron/compare/reactotron-react-native@5.1.16...reactotron-react-native@5.1.17) (2025-09-16)
+
+### [5.1.16](https://github.com/infinitered/reactotron/compare/reactotron-react-native@5.1.15...reactotron-react-native@5.1.16) (2025-09-09)
+
+
+### Bug Fixes
+
+* **networking:** vendor in XHRInterceptor implementation instead of importing ([#1571](https://github.com/infinitered/reactotron/issues/1571)) ([a8eed61](https://github.com/infinitered/reactotron/commit/a8eed61624865c46c9b0387cb2b9e1a453eeae8c)), closes [#1569](https://github.com/infinitered/reactotron/issues/1569)
+
+### [5.1.15](https://github.com/infinitered/reactotron/compare/reactotron-react-native@5.1.14...reactotron-react-native@5.1.15) (2025-08-12)
+
+
+### Bug Fixes
+
+* PLUGIN_DEFAULTS type in asyncStorage.ts ([#1558](https://github.com/infinitered/reactotron/issues/1558)) ([7f718b6](https://github.com/infinitered/reactotron/commit/7f718b6dc7da2b304959ef2b7003e64a04b440f9))
+
+### [5.1.14](https://github.com/infinitered/reactotron/compare/reactotron-react-native@5.1.13...reactotron-react-native@5.1.14) (2025-06-23)
+
+
+### Bug Fixes
+
+* **networking:** add XHRInterceptor path for RN 0.80 ([#1563](https://github.com/infinitered/reactotron/issues/1563)) ([187cbc1](https://github.com/infinitered/reactotron/commit/187cbc11a8b8abb5b8e91466442d2ffe45fd521c))
+
+### [5.1.13](https://github.com/infinitered/reactotron/compare/reactotron-react-native@5.1.12...reactotron-react-native@5.1.13) (2025-04-22)
+
+
+### Bug Fixes
+
+* **networking:** require XHRInterceptor based on React Native version ([#1556](https://github.com/infinitered/reactotron/issues/1556)) ([e92a47b](https://github.com/infinitered/reactotron/commit/e92a47bdd640d726689fd034b94b2b1bfc3fe7dd))
+
+### [5.1.12](https://github.com/infinitered/reactotron/compare/reactotron-react-native@5.1.11...reactotron-react-native@5.1.12) (2025-01-07)
+
+
+### Bug Fixes
+
+* **package.json:** remove "react-native" export condition ([#1530](https://github.com/infinitered/reactotron/issues/1530)) ([47be69f](https://github.com/infinitered/reactotron/commit/47be69fae1e410a22907893a69474857a3e5a854))
+
+### [5.1.11](https://github.com/infinitered/reactotron/compare/reactotron-react-native@5.1.10...reactotron-react-native@5.1.11) (2024-12-23)
+
+
+### Bug Fixes
+
+* **reactotron-react-native:** only set DevMenu when in __DEV__ ([#1527](https://github.com/infinitered/reactotron/issues/1527) by [@frankcalise](https://github.com/frankcalise) and [@joshuayoes](https://github.com/joshuayoes)) ([5f692ac](https://github.com/infinitered/reactotron/commit/5f692ac953e73d131eaff6e403afc2211ace9ca2)), closes [#1513](https://github.com/infinitered/reactotron/issues/1513)
+
+### [5.1.10](https://github.com/infinitered/reactotron/compare/reactotron-react-native@5.1.9...reactotron-react-native@5.1.10) (2024-11-14)
+
+
+### Bug Fixes
+
+* Removing react-native-flipper ([#1524](https://github.com/infinitered/reactotron/issues/1524)) ([b1e7022](https://github.com/infinitered/reactotron/commit/b1e7022f8dab52896bc0f058bc877ae767bf1aee)), closes [#1333](https://github.com/infinitered/reactotron/issues/1333)
+
+### [5.1.9](https://github.com/infinitered/reactotron/compare/reactotron-react-native@5.1.8...reactotron-react-native@5.1.9) (2024-10-04)
+
+
+### Bug Fixes
+
+* **reactotron-react-native:** new arch support ([#1508](https://github.com/infinitered/reactotron/issues/1508) by [@frankcalise](https://github.com/frankcalise)) ([c114e09](https://github.com/infinitered/reactotron/commit/c114e09b8488e1a247faa1621a1679ef9ae3a6f8)), closes [#1486](https://github.com/infinitered/reactotron/issues/1486)
+
+### [5.1.8](https://github.com/infinitered/reactotron/compare/reactotron-react-native@5.1.7...reactotron-react-native@5.1.8) (2024-08-26)
+
+### [5.1.7](https://github.com/infinitered/reactotron/compare/reactotron-react-native@5.1.6...reactotron-react-native@5.1.7) (2024-05-15)
+
+### [5.1.6](https://github.com/infinitered/reactotron/compare/reactotron-react-native@5.1.5...reactotron-react-native@5.1.6) (2024-04-04)
+
+### [5.1.5](https://github.com/infinitered/reactotron/compare/reactotron-react-native@5.1.4...reactotron-react-native@5.1.5) (2024-04-01)
+
+### [5.1.4](https://github.com/infinitered/reactotron/compare/reactotron-react-native@5.1.3...reactotron-react-native@5.1.4) (2024-03-26)
+
 ### [5.1.3](https://github.com/infinitered/reactotron/compare/reactotron-react-native@5.1.2...reactotron-react-native@5.1.3) (2024-02-15)
 
 ### [5.1.2](https://github.com/infinitered/reactotron/compare/reactotron-react-native@5.1.1...reactotron-react-native@5.1.2) (2024-02-14)

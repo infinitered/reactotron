@@ -3,7 +3,7 @@
  * free desktop app for inspecting and debugging your React Native app.
  * @see https://github.com/infinitered/reactotron
  */
-import { Platform, NativeModules } from "react-native"
+import { Platform, TurboModuleRegistry } from "react-native"
 
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { ArgType } from "reactotron-core-client"
@@ -22,6 +22,12 @@ const reactotron = Reactotron.configure({
     /** since this file gets hot reloaded, let's clear the past logs every time we connect */
     Reactotron.clear()
   },
+  // REDACTION TEST — exercises the two-key permission model.
+  mcpRedaction: {
+    disableRedaction: true,
+    removeRules: { sensitiveKeys: ["authorization"] },
+    additionalRules: { sensitiveKeys: ["myInternalField"] },
+  },
 })
   .use(apisaucePlugin({ ignoreContentTypes: /^(image)\/.*$/i }))
   .use(reactotronRedux())
@@ -29,7 +35,7 @@ const reactotron = Reactotron.configure({
     mst({
       /** ignore some chatty `mobx-state-tree` actions  */
       filter: (event) => /postProcessSnapshot|@APPLY_SNAPSHOT/.test(event.name) === false,
-    }),
+    })
   )
 
 if (Platform.OS !== "web") {
@@ -60,15 +66,23 @@ type Arg<AN extends string, AT extends ArgType = ArgType.String> = {
  * NOTE: If you edit this file while running the app, you will need to do a full refresh
  * or else your custom commands won't be registered correctly.
  */
-reactotron.onCustomCommand({
-  title: "Show Dev Menu",
-  description: "Opens the React Native dev menu",
-  command: "showDevMenu",
-  handler: () => {
-    Reactotron.log("Showing React Native dev menu")
-    NativeModules.DevMenu.show()
-  },
-})
+
+/**
+ * This Platform.OS iOS restriction can be lifted in React Native 0.77
+ * The `DevMenu` module was missing in Android for the New Architecture
+ * See this PR for more details: https://github.com/facebook/react-native/pull/46723
+ */
+if (Platform.OS === "ios") {
+  reactotron.onCustomCommand({
+    title: "Show Dev Menu",
+    description: "Opens the React Native dev menu",
+    command: "showDevMenu",
+    handler: () => {
+      Reactotron.log("Showing React Native dev menu")
+      TurboModuleRegistry.get<{ show: () => void; getConstants: () => {} }>("DevMenu")?.show()
+    },
+  })
+}
 
 reactotron.onCustomCommand({
   title: "Reset Root Store",
@@ -113,6 +127,58 @@ reactotron.onCustomCommand({
   handler: () => {
     Reactotron.log("Going back")
     goBack()
+  },
+})
+
+reactotron.onCustomCommand<[{ name: "message"; type: ArgType.String }]>({
+  command: "showAlert",
+  title: "Show Alert",
+  description: "Displays an alert dialog on the device with a custom message",
+  args: [{ name: "message", type: ArgType.String }],
+  handler: (args) => {
+    const { message } = args ?? {}
+    const { Alert } = require("react-native")
+    Alert.alert("Reactotron", message || "Hello from Reactotron!")
+    Reactotron.log(`Alert shown: ${message || "Hello from Reactotron!"}`)
+  },
+})
+
+reactotron.onCustomCommand<[{ name: "key"; type: ArgType.String }, { name: "value"; type: ArgType.String }]>({
+  command: "setAsyncStorage",
+  title: "Set AsyncStorage Value",
+  description: "Sets a key/value pair in AsyncStorage",
+  args: [
+    { name: "key", type: ArgType.String },
+    { name: "value", type: ArgType.String },
+  ],
+  handler: async (args) => {
+    const { key, value } = args ?? {}
+    if (key && value) {
+      await AsyncStorage.setItem(key, value)
+      Reactotron.log(`AsyncStorage set: ${key} = ${value}`)
+    } else {
+      Reactotron.log("Missing key or value")
+    }
+  },
+})
+
+reactotron.onCustomCommand<[{ name: "key"; type: ArgType.String }]>({
+  command: "getAsyncStorage",
+  title: "Get AsyncStorage Value",
+  description: "Reads a value from AsyncStorage and logs it to the timeline",
+  args: [{ name: "key", type: ArgType.String }],
+  handler: async (args) => {
+    const { key } = args ?? {}
+    if (key) {
+      const value = await AsyncStorage.getItem(key)
+      Reactotron.display({
+        name: "AsyncStorage",
+        preview: `${key} = ${value}`,
+        value: { key, value },
+      })
+    } else {
+      Reactotron.log("Missing key")
+    }
   },
 })
 

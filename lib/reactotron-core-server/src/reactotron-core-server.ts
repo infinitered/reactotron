@@ -1,5 +1,9 @@
 import { find, propEq, without, forEach, pluck, reject, equals, mergeRight, includes } from "ramda"
-import { createServer as createHttpsServer, ServerOptions as HttpsServerOptions } from "https"
+import {
+  createServer as createHttpsServer,
+  type Server as HttpsServer,
+  type ServerOptions as HttpsServerOptions,
+} from "https"
 import type {
   ServerEventMap,
   ServerOptions,
@@ -89,6 +93,14 @@ export default class Server {
   subscriptions: string[] = []
 
   /**
+   * Registered custom commands per clientId.
+   */
+  customCommands: Map<
+    string,
+    { id: number; command: string; title?: string; description?: string; args?: any[] }[]
+  > = new Map()
+
+  /**
    * Clients who are in the process of connecting but haven't yet handshaked.
    */
   partialConnections: PartialConnection[] = []
@@ -97,6 +109,11 @@ export default class Server {
    * The web socket.
    */
   wss: WebSocketServer
+
+  /**
+   * The HTTPS server behind the web socket. Only set when TLS is configured.
+   */
+  httpsServer?: HttpsServer
 
   /**
    * Holds the currently connected clients.
@@ -147,18 +164,19 @@ export default class Server {
 
     if (!httpsServerOptions) {
       this.wss = new WebSocketServer({ port })
-      this.wss.on("error", (error) => {
-        if (error.message.includes("EADDRINUSE")) {
-          this.emitter.emit("portUnavailable", port)
-        } else {
-          console.error(error)
-        }
-      })
     } else {
-      const server = createHttpsServer(httpsServerOptions)
-      this.wss = new WebSocketServer({ server })
-      server.listen(port)
+      this.httpsServer = createHttpsServer(httpsServerOptions)
+      this.wss = new WebSocketServer({ server: this.httpsServer })
+      this.httpsServer.listen(port)
     }
+
+    this.wss.on("error", (error) => {
+      if (error.message.includes("EADDRINUSE")) {
+        this.emitter.emit("portUnavailable", port)
+      } else {
+        console.error(error)
+      }
+    })
 
     if (this.keepAlive) {
       clearInterval(this.keepAlive)
@@ -204,6 +222,7 @@ export default class Server {
         const severingConnection = find(propEq("id", thisConnectionId), this.connections)
         if (severingConnection) {
           this.connections = reject(propEq("id", severingConnection.id), this.connections)
+          this.customCommands.delete((severingConnection as any).clientId)
           this.emitter.emit("disconnect", severingConnection)
         }
       })
@@ -221,13 +240,14 @@ export default class Server {
       socket.on("message", (incoming: RawData) => {
         const message = JSON.parse(incoming.toString())
         repair(message)
-        const { type, important, payload, deltaTime = 0 } = message
+        const { type, important, payload, deltaTime = 0, diff } = message
         this.messageId++
 
         const fullCommand: Command = {
           type,
           important,
           payload,
+          diff,
           connectionId: thisConnectionId,
           messageId: this.messageId,
           date: extractOrCreateDate(message.date),
@@ -291,6 +311,7 @@ export default class Server {
             id: thisConnectionId,
             address: partConn.address,
             clientId: fullCommand.clientId,
+            diff,
           })
 
           // then trigger the connection
@@ -301,6 +322,26 @@ export default class Server {
         // refresh subscriptions
         if (type === "state.values.change") {
           this.subscriptions = pluck("path", (payload.changes || []) as { path: string }[])
+        }
+
+        // track custom command registrations
+        if (type === "customCommand.register" && fullCommand.clientId) {
+          const list = this.customCommands.get(fullCommand.clientId) ?? []
+          list.push({
+            id: payload.id,
+            command: payload.command,
+            title: payload.title,
+            description: payload.description,
+            args: payload.args,
+          })
+          this.customCommands.set(fullCommand.clientId, list)
+        }
+        if (type === "customCommand.unregister" && fullCommand.clientId) {
+          const list = this.customCommands.get(fullCommand.clientId) ?? []
+          this.customCommands.set(
+            fullCommand.clientId,
+            list.filter((c) => c.id !== payload.id)
+          )
         }
 
         // assign a name to the backups since the client doesn't pass one.  without it, we have to
@@ -338,6 +379,8 @@ export default class Server {
     }
 
     this.wss.close()
+    // ws only closes HTTP servers that it created itself
+    this.httpsServer?.close()
 
     // trigger the stop message
     this.emitter.emit("stop")

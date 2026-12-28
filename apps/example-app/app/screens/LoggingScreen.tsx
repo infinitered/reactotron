@@ -9,7 +9,7 @@ import { useSafeAreaInsetsStyle } from "app/utils/useSafeAreaInsetsStyle"
 interface LoggingScreenProps extends AppStackScreenProps<"Logging"> {}
 
 export const LoggingScreen: React.FC<LoggingScreenProps> = function LoggingScreen() {
-  const ref = React.useRef<ViewShot>(null)
+  const ref = React.useRef<React.ComponentRef<typeof ViewShot>>(null)
 
   const handleScreenshot = () => {
     captureRef(ref, {
@@ -77,6 +77,69 @@ export const LoggingScreen: React.FC<LoggingScreenProps> = function LoggingScree
             style={$button}
             onPress={() => {
               console.error("This is a console.error()", { with: "possible data" })
+            }}
+          />
+          <Button
+            text="console.log a BigInt"
+            textStyle={$darkText}
+            style={$button}
+            onPress={() => {
+              console.log(BigInt(0))
+            }}
+          />
+          <Button
+            text="console.log a JSON Serialized BigInt"
+            textStyle={$darkText}
+            style={$button}
+            onPress={() => {
+              console.log(
+                JSON.stringify({
+                  int: 12,
+                  string: "hello",
+                  function: function () {
+                    console.log("HELLO!")
+                  },
+                  bigInt: BigInt(0),
+                })
+              )
+            }}
+          />
+        </View>
+        <View style={$topContainer}>
+          <Text style={$text} text="Stress Test" />
+        </View>
+        <View style={{ marginTop: spacing.lg }}>
+          <Button
+            text="Spam 100 logs"
+            textStyle={$darkText}
+            style={$button}
+            onPress={() => {
+              for (let i = 0; i < 100; i++) {
+                console.log(`Spam log #${i}`, {
+                  index: i,
+                  timestamp: Date.now(),
+                  data: "x".repeat(500),
+                  nested: { a: { b: { c: { d: `deep-value-${i}` } } } },
+                })
+              }
+            }}
+          />
+          <Button
+            text="Log huge object"
+            textStyle={$darkText}
+            style={$button}
+            onPress={() => {
+              const bigState: Record<string, any> = {}
+              for (let i = 0; i < 200; i++) {
+                bigState[`key_${i}`] = {
+                  id: i,
+                  name: `Item ${i}`,
+                  description: `This is a description for item ${i} with some padding ${"x".repeat(200)}`,
+                  tags: Array.from({ length: 10 }, (_, j) => `tag-${i}-${j}`),
+                  metadata: { created: new Date().toISOString(), updated: new Date().toISOString() },
+                }
+              }
+              console.log("Huge state dump:", bigState)
             }}
           />
         </View>

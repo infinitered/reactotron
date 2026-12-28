@@ -1,7 +1,7 @@
 import {
-  InferFeatures,
-  ReactotronCore,
-  StateResponsePlugin,
+  type InferFeatures,
+  type ReactotronCore,
+  type StateResponsePlugin,
   assertHasStateResponsePlugin,
 } from "reactotron-core-client"
 
@@ -48,9 +48,9 @@ export default function createCommandHandler<Client extends ReactotronCore = Rea
             responseMethod(
               payload.path,
               type === "state.keys.request"
-                ? typeof filteredObj === "object"
+                ? filteredObj !== null && typeof filteredObj === "object"
                   ? Object.keys(filteredObj)
-                  : undefined
+                  : []
                 : filteredObj
             )
           }
