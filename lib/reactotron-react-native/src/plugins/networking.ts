@@ -50,7 +50,7 @@ function tryDecodeURIComponent(value: string): string {
   }
 }
 
-function parseQueryParams(url: string, decode: (value: string) => string) {
+function parseQueryParams(url: string) {
   const queryParamIdx = url ? url.indexOf("?") : -1
   if (queryParamIdx === -1) return null
 
@@ -58,7 +58,7 @@ function parseQueryParams(url: string, decode: (value: string) => string) {
   for (const pair of url.slice(queryParamIdx + 1).split("&")) {
     const [key, value] = pair.split("=")
     if (key && value !== undefined) {
-      params[key] = decode(value.replace(/\+/g, " "))
+      params[key] = tryDecodeURIComponent(value.replace(/\+/g, " "))
     }
   }
   return params
@@ -119,7 +119,7 @@ const networking =
         return
       }
 
-      const params = parseQueryParams(url, decodeURIComponent)
+      const params = parseQueryParams(url)
 
       // fetch and clear the request data from the cache
       const rid = xhr._trackingName
@@ -211,7 +211,7 @@ const networking =
         return
       }
 
-      const params = parseQueryParams(url, tryDecodeURIComponent)
+      const params = parseQueryParams(url)
 
       fetchCache[id] = {
         tronRequest: { url, method, data, headers, params },
