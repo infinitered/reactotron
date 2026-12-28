@@ -76,49 +76,48 @@ function buildToolbar(
 
   const toolbarItems = []
 
-  toolbarItems.push({
-    icon: MdCallReceived,
-    onClick: () => {
-      const text = JSON.stringify(commandPayload.response.body, null, 2)
-      copyToClipboard(text)
-    },
-    tip: "Copy JSON response to clipboard",
-  })
+  const { method, url } = commandPayload.request
+  const { body } = commandPayload.response
+  if (body !== undefined) {
+    toolbarItems.push({
+      icon: MdCallReceived,
+      onClick: () => copyToClipboard(JSON.stringify(body, null, 2)),
+      tip: "Copy JSON response to clipboard",
+    })
+  }
 
   if (commandPayload.request.data) {
     // Is requestBody not empty
     toolbarItems.push({
       icon: MdCallMade,
       onClick: () => {
-        try {
-          const text = JSON.stringify(JSON.parse(commandPayload.request.data), null, 2)
-          copyToClipboard(text)
-        } catch {
-          copyToClipboard(commandPayload.request.data)
+        let { data } = commandPayload.request
+        if (typeof data === "string") {
+          try {
+            data = JSON.parse(data)
+          } catch {
+            return copyToClipboard(data)
+          }
         }
+        copyToClipboard(JSON.stringify(data, null, 2))
       },
       tip: "Copy JSON request to clipboard",
     })
   }
 
-  toolbarItems.push(
-    {
-      icon: MdReceipt,
-      onClick: () => {
-        const text = apiToMarkdown(commandPayload)
-        copyToClipboard(text)
-      },
-      tip: "Copy as markdown to clipboard",
-    },
-    {
+  toolbarItems.push({
+    icon: MdReceipt,
+    onClick: () => copyToClipboard(apiToMarkdown(commandPayload)),
+    tip: "Copy as markdown to clipboard",
+  })
+
+  if (typeof method === "string" && method.trim() && typeof url === "string" && url.trim()) {
+    toolbarItems.push({
       icon: MdContentCopy,
-      onClick: () => {
-        const text = apiRequestToCurl(commandPayload)
-        copyToClipboard(text)
-      },
+      onClick: () => copyToClipboard(apiRequestToCurl(commandPayload)),
       tip: "Copy JSON request as cURL",
-    }
-  )
+    })
+  }
 
   return toolbarItems
 }
@@ -147,10 +146,8 @@ const ApiResponseCommand: FunctionComponent<Props> = ({
   const response: ApiResponse = isObject(payload.response) ? payload.response : {}
   const safePayload = { ...payload, request, response }
 
-  const cleanedUrl =
-    typeof request.url === "string"
-      ? request.url.replace(/^http(s):\/\/[^/]+/i, "").replace(/\?.*$/i, "")
-      : ""
+  const url = typeof request.url === "string" ? request.url : ""
+  const cleanedUrl = url.replace(/^http(s):\/\/[^/]+/i, "").replace(/\?.*$/i, "")
   const operationName = typeof request.data === "string" ? formatOperationName(request.data) : ""
 
   const preview = [
@@ -182,7 +179,7 @@ const ApiResponseCommand: FunctionComponent<Props> = ({
       setIsOpen={setIsOpen}
       responseStatusCode={response.status}
     >
-      <NameContainer>{request.url}</NameContainer>
+      <NameContainer>{url}</NameContainer>
       <ContentView value={summary} />
       <TabsContainer>
         {tabBuilder(Tab.ResponseBody, "Response")}

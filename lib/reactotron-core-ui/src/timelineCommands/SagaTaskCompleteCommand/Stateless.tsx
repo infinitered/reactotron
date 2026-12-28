@@ -95,7 +95,9 @@ function renderEffect(effect: SagaTaskCompleteChild, isDetailsOpen: boolean) {
     <EffectContainer key={`effect-${effect.effectId}`}>
       <EffectNameContainer>
         <EffectName $depth={depth} $isLoser={loser || status === "CANCELLED"}>
-          <EffectStatus>{STATUS_MAP[status]}</EffectStatus>
+          <EffectStatus>
+            {Object.prototype.hasOwnProperty.call(STATUS_MAP, status) && STATUS_MAP[status]}
+          </EffectStatus>
           {name}
         </EffectName>
       </EffectNameContainer>
@@ -125,7 +127,17 @@ const SagaTaskCompleteCommand: FunctionComponent<Props> = ({
   const { payload, date, deltaTime } = command
 
   const toolbar = buildToolbar(isDetailsOpen, setIsDetailsOpen)
-  const children = Array.isArray(payload.children) ? payload.children : []
+  const children = Array.isArray(payload.children)
+    ? payload.children.filter(
+        (effect) =>
+          typeof effect?.name === "string" &&
+          Number.isFinite(effect.effectId) &&
+          Number.isFinite(effect.depth) &&
+          Number.isFinite(effect.duration) &&
+          typeof effect.status === "string" &&
+          (effect.description == null || typeof effect.description === "string")
+      )
+    : []
 
   const effectTitle = `${children.length} Effect${children.length === 1 ? "" : "s"}`
 

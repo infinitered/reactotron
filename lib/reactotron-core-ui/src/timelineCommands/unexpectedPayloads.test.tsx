@@ -12,7 +12,12 @@ import StateValuesChangeCommand from "./StateValuesChangeCommand"
 
 type CommandComponent = ComponentType<TimelineCommandPropsEx<unknown>>
 
-function renderCommand(Component: CommandComponent, type: string, payload: unknown) {
+function renderCommand(
+  Component: CommandComponent,
+  type: string,
+  payload: unknown,
+  copyToClipboard = jest.fn()
+) {
   return render(
     <ThemeProvider theme={themes.dark}>
       <Component
@@ -25,7 +30,7 @@ function renderCommand(Component: CommandComponent, type: string, payload: unkno
           payload,
           type,
         }}
-        copyToClipboard={jest.fn()}
+        copyToClipboard={copyToClipboard}
       />
     </ThemeProvider>
   )
@@ -78,6 +83,39 @@ describe("timeline commands with unexpected payloads", () => {
     expectRenderedWithoutFallback(title)
   })
 
+  test.each([{}, { url: "/health" }, { method: "GET", url: {} }, { method: " ", url: "/" }])(
+    "hides unavailable API copy actions for %p",
+    (request) => {
+      const { container } = renderCommand(ApiResponseCommand, "api.response", { request })
+      fireEvent.click(screen.getByText("API RESPONSE"))
+
+      expectRenderedWithoutFallback("API RESPONSE")
+      expect(container.querySelector('[data-tip="Copy JSON response to clipboard"]')).toBeNull()
+      expect(container.querySelector('[data-tip="Copy JSON request as cURL"]')).toBeNull()
+    }
+  )
+
+  test.each([
+    ["ok", '"ok"'],
+    [null, "null"],
+  ])("copies response body %p and the complete request", (body, expected) => {
+    const copy = jest.fn()
+    const request = { method: "GET", url: "https://example.com/health?debug=true" }
+    const { container } = renderCommand(
+      ApiResponseCommand,
+      "api.response",
+      { request, response: { body } },
+      copy
+    )
+    fireEvent.click(screen.getByText("API RESPONSE"))
+
+    expect(screen.getByText(request.url)).toBeTruthy()
+    fireEvent.click(container.querySelector('[data-tip="Copy JSON response to clipboard"]'))
+    expect(copy).toHaveBeenLastCalledWith(expected)
+    fireEvent.click(container.querySelector('[data-tip="Copy JSON request as cURL"]'))
+    expect(copy).toHaveBeenLastCalledWith(`curl ${request.url}`)
+  })
+
   test("preserves a valid API response preview", () => {
     renderCommand(ApiResponseCommand, "api.response", {
       duration: 25,
@@ -124,11 +162,46 @@ describe("timeline commands with unexpected payloads", () => {
   test.each([
     ["missing", { title: "startup" }],
     ["empty", { title: "startup", steps: [] }],
+    ["invalid final", { title: "startup", steps: [{ time: 0 }, null] }],
   ])("renders a benchmark with %s steps", (_label, payload) => {
     renderCommand(BenchmarkReportCommand, "benchmark.report", payload)
 
     expectRenderedWithoutFallback("BENCHMARK")
     expect(screen.getByText("startup")).toBeTruthy()
+  })
+
+  test("skips malformed benchmark steps and keeps valid ones", () => {
+    renderCommand(BenchmarkReportCommand, "benchmark.report", {
+      title: "startup",
+      steps: [
+        { delta: 0, time: 0, title: "start" },
+        null,
+        { time: 10, title: "missing delta" },
+        { delta: 50, time: 20, title: "invalid range" },
+        { delta: 30, time: 30, title: "ready" },
+      ],
+    })
+    fireEvent.click(screen.getByText("BENCHMARK"))
+
+    expectRenderedWithoutFallback("BENCHMARK")
+    expect(screen.queryByText("missing delta")).toBeNull()
+    expect(screen.queryByText("invalid range")).toBeNull()
+    expect(screen.getByText("ready")).toBeTruthy()
+  })
+
+  test("keeps zero-duration benchmark steps visible with a zero-width graph", () => {
+    renderCommand(BenchmarkReportCommand, "benchmark.report", {
+      title: "startup",
+      steps: [
+        { delta: 0, time: 0, title: "start" },
+        { delta: 0, time: 0, title: "ready" },
+      ],
+    })
+    fireEvent.click(screen.getByText("BENCHMARK"))
+
+    const graph = screen.getByText("ready").previousElementSibling
+    expect(getComputedStyle(graph).left).toBe("0%")
+    expect(getComputedStyle(graph).right).toBe("100%")
   })
 
   test("preserves a valid benchmark duration", () => {
@@ -155,9 +228,12 @@ describe("timeline commands with unexpected payloads", () => {
     expect(screen.getByText("0 Effects")).toBeTruthy()
   })
 
-  test("preserves valid saga completion children", () => {
+  test("counts and renders only valid saga completion children", () => {
     renderCommand(SagaTaskCompleteCommand, "saga.task.complete", {
       children: [
+        null,
+        "invalid",
+        { name: {} },
         {
           depth: 0,
           description: "Call API",

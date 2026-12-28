@@ -47,7 +47,7 @@ const BenchmarkReportCommand: FunctionComponent<Props> = ({ command, isOpen, set
 
   const steps = Array.isArray(payload.steps) ? payload.steps : []
   const lastStep = steps[steps.length - 1]
-  const totalDuration = typeof lastStep?.time === "number" ? lastStep.time : null
+  const totalDuration = Number.isFinite(lastStep?.time) && lastStep.time >= 0 ? lastStep.time : null
   const preview =
     totalDuration === null
       ? payload.title
@@ -64,10 +64,22 @@ const BenchmarkReportCommand: FunctionComponent<Props> = ({ command, isOpen, set
     >
       <NameContainer>{payload.title}</NameContainer>
       {steps.map((step, idx) => {
-        if (idx === 0) return null
+        if (
+          idx === 0 ||
+          typeof step?.title !== "string" ||
+          !Number.isFinite(step.time) ||
+          !Number.isFinite(step.delta) ||
+          step.delta < 0 ||
+          step.delta > step.time ||
+          totalDuration === null ||
+          step.time > totalDuration
+        ) {
+          return null
+        }
 
-        const startPercent = Number((((step.time - step.delta) / totalDuration) * 100).toFixed(0))
-        const endPercent = 100 - Number(((step.time / totalDuration) * 100).toFixed(0))
+        const graphDuration = totalDuration || 1
+        const startPercent = Math.round(((step.time - step.delta) / graphDuration) * 100)
+        const endPercent = 100 - Math.round((step.time / graphDuration) * 100)
 
         return (
           <StepContainer key={idx}>
