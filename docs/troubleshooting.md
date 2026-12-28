@@ -52,3 +52,7 @@ and reload the app on your device.
 This only works on Android 5.x+.
 
 As of 1.1.4, the proper IP address is auto-discovered. Simply leave the `configure` as is.
+
+## Web
+
+If your Expo app fails to load in the browser after you add Reactotron for native, check whether the browser bundle imports `reactotron-react-native`. Use the [Expo Web and Native quick start](./quick-start/expo-web-and-native.md) to load the platform-specific configs. Install the web client if you also want to connect the browser to Reactotron.
