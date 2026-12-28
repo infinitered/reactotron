@@ -30,7 +30,7 @@ Changes made to the main reactotron electron app in `./apps/reactotron-app` will
 Remember to reload the example app from step 2 or other connected application(s) to reconnect the app to reactotron.
 :::
 
-Changes made to the client packages will be reflected in the example application immediately.
+The example application uses the built output of the client packages. Run `yarn build:watch` to rebuild them as you edit, then reload the app.
 
 ## Bring Your Own Application
 
@@ -47,7 +47,7 @@ npx zx scripts/install-workspace-packages-in-target.mjs ~/Code/PizzaApp
 or if you want to watch for rebuilds and automatically link them:
 
 ```sh
-npx nx watch --all -- "npx zx scripts/install-workspace-packages-in-target.mjs ~/Code/PizzaApp
+npx nx watch --all -- "npx zx scripts/install-workspace-packages-in-target.mjs ~/Code/PizzaApp"
 ```
 
 :::info
@@ -66,7 +66,7 @@ If you have a new plugin to contribute to the Reactotron ecosystem, you can star
 yarn generate:plugin my-plugin
 ```
 
-This will create the necessary directory in `./lib` and get you started with a template. You'll want to implement your configuration and plugin in `./lib/reactotron-my-plugin/reactotron-my-plugin.ts`.
+This will create the necessary directory in `./lib` and get you started with a template. You'll want to implement your configuration and plugin in `./lib/reactotron-my-plugin/src/reactotron-my-plugin.ts`.
 
 Keep in mind this won't add the workspace to `.circleci/config.yml`, that must still be done manually when ready.
 
