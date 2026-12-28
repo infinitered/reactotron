@@ -62,4 +62,6 @@ In order to prevent nested folders in our `dist` directory, `"rootDir": ".",` ne
 
 ### Ignore file
 
-Prettier has a `.prettierignore` file that is used to ignore files. This file is used in addition to the `.gitignore` file. This is useful for ignoring files that are not checked into git, but still need to be ignored by prettier. Unfortunately, there is no way to extend the `.gitignore` file in the `.prettierignore` file, so we have to duplicate the entries. See `copy-prettier-ignore` in the root `package.json` script.
+Workspace format scripts read the root `.prettierrc` and `.prettierignore` directly. Add shared
+Prettier exclusions to the root `.prettierignore`. The `reactotron-react-js` format script also
+reads its workspace `.gitignore` to exclude generated files such as coverage reports.
