@@ -1,5 +1,7 @@
 # Monorepo Structure
 
+Use Node.js 22 or later to develop and build Reactotron. The repo pins a Node version in `.tool-versions`.
+
 ## Yarn 4
 
 This project uses yarn 4 workspaces to manage the monorepo. It hoists dependencies shared across workspaces to the root of the project, and allows for a single `yarn.lock` file to be used for all packages.

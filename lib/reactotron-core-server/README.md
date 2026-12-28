@@ -6,6 +6,50 @@ It is used by [`reactotron-app`](https://github.com/infinitered/reactotron) and 
 
 # Usage
 
+## CLI
+
+The CLI requires Node.js 22 or later. Run it with `npx`:
+
+```bash
+npx reactotron-core-server --port 9090
+```
+
+### Options
+
+- `-p, --port <number>` - Port to listen on (default: 9090)
+- `-h, --help` - Show help message
+
+### TLS/WSS Options
+
+- `--wss-pfx <path>` - Path to PFX certificate file
+- `--wss-cert <path>` - Path to certificate file (requires `--wss-key`)
+- `--wss-key <path>` - Path to key file (requires `--wss-cert`)
+- `--wss-passphrase <passphrase>` - Passphrase for the PFX or key file
+
+Use either `--wss-pfx`, or both `--wss-cert` and `--wss-key`. The server refuses to start when the TLS options are incomplete.
+
+### Examples
+
+**TLS with PFX certificate:**
+
+```bash
+npx reactotron-core-server --port 9090 --wss-pfx ./server.pfx --wss-passphrase mypassphrase
+```
+
+**TLS with certificate and key files:**
+
+```bash
+npx reactotron-core-server --port 9090 --wss-cert ./cert.pem --wss-key ./key.pem
+```
+
+**TLS with certificate, key, and passphrase:**
+
+```bash
+npx reactotron-core-server --port 9090 --wss-cert ./cert.pem --wss-key ./key.pem --wss-passphrase mypassphrase
+```
+
+## Programmatic Usage
+
 ```js
 import { createServer } from "reactotron-core-server"
 

@@ -15,6 +15,7 @@ anchors:
   ### Executors
   node_executor: &node_executor
     name: node/default
+    tag: "22.19.0"
     resource_class: large
   # Default Settings
   defaults: &defaults
@@ -291,7 +292,7 @@ jobs:
   build_app_windows:
     <<: *defaults
     docker:
-      - image: electronuserland/builder:20-wine-07.24
+      - image: electronuserland/builder:22-wine-10.26
     resource_class: large
     environment:
       BUILD_TARGET: windows
