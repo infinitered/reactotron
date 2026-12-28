@@ -55,22 +55,14 @@ function connectionMeta(server: ReactotronServer): Record<string, unknown> {
   }
 }
 
-function filterByClient(
-  commands: Command[],
-  server: ReactotronServer,
-  clientId?: string
-): Command[] {
+function getSingleApp(server: ReactotronServer) {
   const apps = getApps(server)
+  return apps.length === 1 ? apps[0] : undefined
+}
 
-  if (clientId) {
-    return commands.filter((c) => c.clientId === clientId)
-  }
-
-  if (apps.length === 1) {
-    return commands.filter((c) => c.clientId === apps[0].clientId)
-  }
-
-  return commands
+function filterByClient(commands: Command[], server: ReactotronServer): Command[] {
+  const app = getSingleApp(server)
+  return app ? commands.filter((c) => c.clientId === app.clientId) : commands
 }
 
 /** Must run before summarizing: a truncated body no longer parses, so key rules would skip it. */
@@ -149,11 +141,15 @@ export function registerResources(
   }, async (uri) => {
     const redactor = createRedactor(server, serverRedactionConfig)
     const meta = connectionMeta(server)
-    const stateCommands = filterByClient(
-      commandBuffer.filter((c) => c.type === "state.values.response"),
-      server
-    )
-    const latest = stateCommands[stateCommands.length - 1]
+    const app = getSingleApp(server)
+    let latest: Command | undefined
+    for (let i = commandBuffer.length - 1; i >= 0; i--) {
+      const cmd = commandBuffer[i]
+      if (cmd.type === "state.values.response" && (!app || cmd.clientId === app.clientId)) {
+        latest = cmd
+        break
+      }
+    }
     const stateValue = latest?.payload?.value ?? {
       status: "no_state_received",
       message: "No state snapshot received yet. Use the request_state tool to request one.",
