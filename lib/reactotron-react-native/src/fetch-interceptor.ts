@@ -23,7 +23,7 @@ type FetchInterceptorOpenCallback = (
   headers: FetchHeaders,
   data: string | null,
   id: number,
-  dataPromise: Promise<string | null> | null
+  readBody: (() => Promise<string | null> | null) | null
 ) => void
 
 /**
@@ -104,7 +104,8 @@ function headersToObject(headers: unknown): FetchHeaders {
  */
 export const FetchInterceptor = {
   /**
-   * Invoked synchronously before the wrapped fetch is sent.
+   * Invoked synchronously before the wrapped fetch is sent. Call `readBody`
+   * inside the callback to clone the request before fetch can consume it.
    */
   setOpenCallback(callback: FetchInterceptorOpenCallback) {
     openCallback = callback
@@ -171,26 +172,27 @@ export const FetchInterceptor = {
               : init && init.body
                 ? "[non-string body]"
                 : null
-          // A Request carries its body out of band from `init`; its body can only be
-          // read asynchronously, so hand the reader a promise to resolve later.
-          let dataPromise: Promise<string | null> | null = null
-          if (data === null && isRequest(input)) {
-            const bodyMethod = getMethod(input, init)
-            if (bodyMethod !== "GET" && bodyMethod !== "HEAD") {
+          const method = getMethod(input, init)
+          let readBody: (() => Promise<string | null> | null) | null = null
+          if (data === null && method !== "GET" && method !== "HEAD" && isRequest(input)) {
+            const request = input
+            readBody = () => {
+              // React Native's whatwg-fetch clone marks an empty-string body as used.
+              if ("_noBody" in request && request._noBody === true) return null
               try {
-                dataPromise = input
+                return request
                   .clone()
                   .text()
                   .then(
                     (text) => text || null,
                     () => null
                   )
-              } catch (bodyError) {
-                // body already consumed — nothing to report
+              } catch {
+                return null
               }
             }
           }
-          openCallback(getMethod(input, init), getUrl(input), requestHeaders, data, id, dataPromise)
+          openCallback(method, getUrl(input), requestHeaders, data, id, readBody)
         }
       } catch (instrumentationError) {
         // swallow: reporting is best-effort, the request itself must proceed

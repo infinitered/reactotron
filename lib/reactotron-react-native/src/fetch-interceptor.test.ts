@@ -245,7 +245,7 @@ describe("FetchInterceptor", () => {
   it("reads the body off a Request-object input", async () => {
     const response = makeResponse(200, {})
     globalThis.fetch = makeExpoFetch(() => Promise.resolve(response))
-    const open = jest.fn()
+    const open = jest.fn((_method, _url, _headers, _data, _id, readBody) => readBody())
     FetchInterceptor.setOpenCallback(open)
     FetchInterceptor.enableInterception()
 
@@ -255,16 +255,18 @@ describe("FetchInterceptor", () => {
     })
     await (globalThis.fetch as any)(request)
 
-    const [, , , data, , dataPromise] = open.mock.calls[0]
+    const [, , , data] = open.mock.calls[0]
     // a Request carries its body out of band from init, so it arrives late
     expect(data).toBeNull()
-    await expect(dataPromise).resolves.toBe('{"orderId":42}')
+    await expect(open.mock.results[0].value).resolves.toBe('{"orderId":42}')
   })
 
   it("leaves the caller's Request body readable", async () => {
     const response = makeResponse(200, {})
     globalThis.fetch = makeExpoFetch(() => Promise.resolve(response))
-    FetchInterceptor.setOpenCallback(jest.fn())
+    FetchInterceptor.setOpenCallback((_method, _url, _headers, _data, _id, readBody) => {
+      readBody?.()
+    })
     FetchInterceptor.enableInterception()
 
     const request = new Request("https://example.com/req", { method: "POST", body: "payload" })
@@ -292,7 +294,7 @@ describe("FetchInterceptor", () => {
     const response = makeResponse(200, {})
     const original = makeExpoFetch(() => Promise.resolve(response))
     globalThis.fetch = original
-    const open = jest.fn()
+    const open = jest.fn((_method, _url, _headers, _data, _id, readBody) => readBody())
     FetchInterceptor.setOpenCallback(open)
     FetchInterceptor.enableInterception()
 
@@ -302,7 +304,7 @@ describe("FetchInterceptor", () => {
     const result = await (globalThis.fetch as any)(request)
 
     expect(result).toBe(response)
-    expect(open.mock.calls[0][5]).toBeNull()
+    expect(open.mock.results[0].value).toBeNull()
   })
 
   it("prefers an init body over the Request body", async () => {
@@ -315,8 +317,8 @@ describe("FetchInterceptor", () => {
     const request = new Request("https://example.com/req", { method: "POST", body: "from-request" })
     await (globalThis.fetch as any)(request, { method: "POST", body: "from-init" })
 
-    const [, , , data, , dataPromise] = open.mock.calls[0]
+    const [, , , data, , readBody] = open.mock.calls[0]
     expect(data).toBe("from-init")
-    expect(dataPromise).toBeNull()
+    expect(readBody).toBeNull()
   })
 })

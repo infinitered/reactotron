@@ -124,11 +124,51 @@ describe("networking plugin (expo/fetch path)", () => {
       ignoreUrls: /\/logs$/,
     })
 
-    await (globalThis.fetch as any)("https://example.com/logs")
+    const request = new Request("https://example.com/logs", { method: "POST", body: "payload" })
+    const clone = jest.spyOn(request, "clone")
+    await fetch(request)
     await flushPromises()
 
+    expect(clone).not.toHaveBeenCalled()
     expect(reactotron.apiResponse).not.toHaveBeenCalled()
   })
+
+  it.each([
+    ["", null],
+    ['{"orderId":42}', '{"orderId":42}'],
+  ])("keeps a React Native Request with body %j clonable after fetch", async (body, data) => {
+    const { Request: ReactNativeRequest } = jest.requireActual("whatwg-fetch")
+    const originalRequest = globalThis.Request
+    globalThis.Request = ReactNativeRequest
+    try {
+      connect(makeResponse(200, { "content-type": "image/png" }))
+      const request = new Request("https://example.com/orders", { method: "POST", body })
+
+      await fetch(request)
+      await flushPromises()
+
+      expect(request.bodyUsed).toBe(false)
+      expect(() => request.clone()).not.toThrow()
+      expect(reactotron.apiResponse.mock.calls[0][0].data).toBe(data)
+    } finally {
+      globalThis.Request = originalRequest
+    }
+  })
+
+  it("contains reporting failures when a Request body is read", async () => {
+    const response = makeResponse(200, { "content-type": "image/png" })
+    connect(response)
+    reactotron.apiResponse.mockImplementation(() => {
+      throw new Error("reporting failed")
+    })
+    const request = new Request("https://example.com/upload", { method: "POST", body: "payload" })
+
+    await expect(fetch(request)).resolves.toBe(response)
+    await flushPromises()
+
+    expect(reactotron.apiResponse).toHaveBeenCalledTimes(1)
+  })
+
   it("reports the body of a Request-object input", async () => {
     connect(makeResponse(200, { "content-type": "application/json" }, '{"ok":true}'))
 

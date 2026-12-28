@@ -190,7 +190,7 @@ const networking =
       [id: number]: {
         tronRequest: any
         stopTimer: () => number
-        dataPromise?: Promise<string | null> | null
+        dataPromise: Promise<string | null> | null
       } | null
     } = {}
 
@@ -203,7 +203,7 @@ const networking =
       headers: FetchHeaders,
       data: string | null,
       id: number,
-      dataPromise?: Promise<string | null> | null
+      readBody: (() => Promise<string | null> | null) | null
     ) {
       if (options.ignoreUrls && options.ignoreUrls.test(url)) {
         fetchCache[id] = null
@@ -228,7 +228,7 @@ const networking =
       fetchCache[id] = {
         tronRequest: { url, method, data, headers, params },
         stopTimer: reactotron.startTimer(),
-        dataPromise,
+        dataPromise: readBody?.() ?? null,
       }
     }
 
@@ -260,13 +260,14 @@ const networking =
           emit(body)
           return
         }
-        cached.dataPromise.then(
-          (requestBody) => {
+        cached.dataPromise
+          .then((requestBody) => {
             if (requestBody != null) tronRequest.data = requestBody
             emit(body)
-          },
-          () => emit(body)
-        )
+          })
+          .catch(() => {
+            // Reporting failures must not escape into the app.
+          })
       }
 
       if (error || !response) {

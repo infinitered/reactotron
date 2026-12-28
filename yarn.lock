@@ -27108,6 +27108,7 @@ __metadata:
     rimraf: "npm:5.0.5"
     ts-jest: "npm:^29.1.1"
     typescript: "npm:^4.9.5"
+    whatwg-fetch: "npm:^3.0.0"
   peerDependencies:
     react-native: ">=0.40.0"
   languageName: unknown
