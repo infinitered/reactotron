@@ -8,6 +8,7 @@ import TimelineCommandTabButton from "../../components/TimelineCommandTabButton"
 import ContentView from "../../components/ContentView"
 import { apiToMarkdown } from "../../utils/api-to-markdown"
 import { apiRequestToCurl } from "../../utils/api-to-curl"
+import { isObject } from "../../utils/isObject"
 import { TimelineCommandProps, buildTimelineCommand } from "../BaseCommand"
 
 // TODO: Consider if this is a component that should be built into the TimelineCommand...
@@ -39,13 +40,9 @@ interface Props extends TimelineCommandProps<ApiResponsePayload> {
 
 type ApiRequest = Partial<ApiResponsePayload["request"]>
 type ApiResponse = Partial<ApiResponsePayload["response"]>
-type SafeApiResponsePayload = Omit<ApiResponsePayload, "request" | "response"> & {
+type SafeApiResponsePayload = Pick<ApiResponsePayload, "duration"> & {
   request: ApiRequest
   response: ApiResponse
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
 }
 
 function createTabBuilder(onTab: Tab, setOnTab: (tab: Tab) => void) {
@@ -144,19 +141,19 @@ const ApiResponseCommand: FunctionComponent<Props> = ({
   const { duration } = payload
   const request: ApiRequest = isObject(payload.request) ? payload.request : {}
   const response: ApiResponse = isObject(payload.response) ? payload.response : {}
-  const safePayload = { ...payload, request, response }
-
   const url = typeof request.url === "string" ? request.url : ""
-  const cleanedUrl = url.replace(/^http(s):\/\/[^/]+/i, "").replace(/\?.*$/i, "")
-  const operationName = typeof request.data === "string" ? formatOperationName(request.data) : ""
-
-  const preview = [
-    typeof request.method === "string" ? request.method.toUpperCase() : "",
-    cleanedUrl,
-    operationName,
-  ]
-    .filter(Boolean)
-    .join(" ")
+  let preview = ""
+  if (!isOpen) {
+    const cleanedUrl = url.replace(/^http(s):\/\/[^/]+/i, "").replace(/\?.*$/i, "")
+    const operationName = typeof request.data === "string" ? formatOperationName(request.data) : ""
+    preview = [
+      typeof request.method === "string" ? request.method.toUpperCase() : "",
+      cleanedUrl,
+      operationName,
+    ]
+      .filter(Boolean)
+      .join(" ")
+  }
 
   const summary = {
     "Status Code": response.status,
@@ -166,7 +163,9 @@ const ApiResponseCommand: FunctionComponent<Props> = ({
 
   const tabBuilder = createTabBuilder(onTab, setOnTab)
 
-  const toolbar = buildToolbar(safePayload, copyToClipboard)
+  const toolbar = isOpen
+    ? buildToolbar({ duration, request, response }, copyToClipboard)
+    : undefined
 
   return (
     <TimelineCommand

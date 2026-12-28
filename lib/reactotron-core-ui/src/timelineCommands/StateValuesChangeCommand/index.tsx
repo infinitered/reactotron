@@ -2,6 +2,7 @@ import React, { FunctionComponent } from "react"
 
 import TimelineCommand from "../../components/TimelineCommand"
 import ContentView from "../../components/ContentView"
+import { isObject } from "../../utils/isObject"
 import { TimelineCommandProps, buildTimelineCommand } from "../BaseCommand"
 
 interface StateValuesChangePayload {
@@ -12,10 +13,6 @@ interface StateValuesChangePayload {
 }
 
 interface Props extends TimelineCommandProps<StateValuesChangePayload> {}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-}
 
 const StateValuesChangeCommand: FunctionComponent<Props> = ({ command, isOpen, setIsOpen }) => {
   const { payload, date, deltaTime } = command
