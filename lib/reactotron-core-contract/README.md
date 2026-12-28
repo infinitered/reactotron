@@ -228,7 +228,6 @@ const myPlugin = () => (reactotron) => {
 | `CommandType.DevtoolsOpen`   | Open React Native DevTools  |
 | `CommandType.DevtoolsReload` | Reload the React Native app |
 | `CommandType.EditorOpen`     | Open a file in the editor   |
-| `CommandType.Storybook`      | Toggle Storybook            |
 | `CommandType.Overlay`        | Toggle overlay              |
 
 ## For Plugin Authors
