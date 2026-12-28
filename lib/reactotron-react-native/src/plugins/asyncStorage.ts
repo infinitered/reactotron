@@ -8,16 +8,17 @@ const PLUGIN_DEFAULTS: AsyncStorageOptions = {
   ignore: [],
 }
 
-function shouldIgnore(key, ignore) {
-  for (const pattern of ignore) {
+function shouldIgnore(key: string, ignore: NonNullable<AsyncStorageOptions["ignore"]>) {
+  return ignore.some((pattern) => {
     if (typeof pattern === "string") {
-      return key.includes(pattern)
+      return key === pattern
     }
     if (pattern instanceof RegExp) {
-      return pattern.test(key)
+      const matcher = pattern.global || pattern.sticky ? new RegExp(pattern) : pattern
+      return matcher.test(key)
     }
-  }
-  return false
+    return false
+  })
 }
 
 const asyncStorage = (options?: AsyncStorageOptions) => (reactotron: ReactotronCore) => {
