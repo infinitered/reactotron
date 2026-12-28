@@ -34,6 +34,8 @@ yarn workspace reactotron-react-native pack --out /tmp/tarballs/reactotron-react
 
 ## 3. Run the desktop app with a CDP port
 
+Quit any other Reactotron first, including an installed release. It holds port 9090, so your test app would report to it instead of your build.
+
 The dev server (`yarn start`) is fine for manual testing, but for scripted verification run the built app directly with remote debugging enabled. One gotcha: `electron-webpack` writes the renderer to `dist/renderer/`, while `dist/main/main.js` loads `index.html` from its own directory — copy the renderer assets next to it first:
 
 ```bash
