@@ -16,10 +16,10 @@ yarn add -D reactotron-mst
 import Reactotron from "reactotron-react-native"
 import { mst } from "reactotron-mst"
 
-Reactotron.use(mst()).connect()
+const client = Reactotron.use(mst()).connect()
 
 // after you create your root node
-Reactotron.trackMstNode(rootStore)
+client.trackMstNode(rootStore)
 ```
 
 See the [plugin docs](https://docs.infinite.red/reactotron/plugins/mst/) for options and caveats.
