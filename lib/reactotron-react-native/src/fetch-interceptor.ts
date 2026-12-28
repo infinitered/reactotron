@@ -22,7 +22,8 @@ type FetchInterceptorOpenCallback = (
   url: string,
   headers: FetchHeaders,
   data: string | null,
-  id: number
+  id: number,
+  readBody: (() => Promise<string | null> | null) | null
 ) => void
 
 /**
@@ -103,7 +104,8 @@ function headersToObject(headers: unknown): FetchHeaders {
  */
 export const FetchInterceptor = {
   /**
-   * Invoked synchronously before the wrapped fetch is sent.
+   * Invoked synchronously before the wrapped fetch is sent. Call `readBody`
+   * inside the callback to clone the request before fetch can consume it.
    */
   setOpenCallback(callback: FetchInterceptorOpenCallback) {
     openCallback = callback
@@ -170,7 +172,27 @@ export const FetchInterceptor = {
               : init && init.body
                 ? "[non-string body]"
                 : null
-          openCallback(getMethod(input, init), getUrl(input), requestHeaders, data, id)
+          const method = getMethod(input, init)
+          let readBody: (() => Promise<string | null> | null) | null = null
+          if (data === null && method !== "GET" && method !== "HEAD" && isRequest(input)) {
+            const request = input
+            readBody = () => {
+              // React Native's whatwg-fetch clone marks an empty-string body as used.
+              if ("_noBody" in request && request._noBody === true) return null
+              try {
+                return request
+                  .clone()
+                  .text()
+                  .then(
+                    (text) => text || null,
+                    () => null
+                  )
+              } catch {
+                return null
+              }
+            }
+          }
+          openCallback(method, getUrl(input), requestHeaders, data, id, readBody)
         }
       } catch (instrumentationError) {
         // swallow: reporting is best-effort, the request itself must proceed
