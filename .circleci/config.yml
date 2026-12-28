@@ -298,9 +298,14 @@ jobs:
       SKIP_LIB_BUILD: "1"
     steps:
       - checkout
+      - install-packages
+      # install-packages restores cached lib/*/dist folders, which can come from another commit.
+      # The app must only bundle the output build_and_test built from this commit.
+      - run:
+          name: Remove cached library output
+          command: rm -rf lib/*/dist
       - attach_workspace:
           at: ~/repo
-      - install-packages
       - release-reactotron-app:
           os: Windows
 
