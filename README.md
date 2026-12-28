@@ -68,7 +68,7 @@ On the [Releases](https://github.com/infinitered/reactotron/releases?q=reactotro
 
 ## Bug Reports
 
-When reporting problems with Reactotron, use the provided example app located in `app/example-app` to replicate the issue. This approach enables us to isolate and expedite the resolution of the problem.
+When reporting problems with Reactotron, use the provided example app located in `apps/example-app` to replicate the issue. This approach enables us to isolate and expedite the resolution of the problem.
 
 ## Want to contribute? Here are some helpful reading materials
 

@@ -49,15 +49,15 @@ Releases are implemented using:
 
 `nx` has this concept of [tasks](https://nx.dev/core-features/run-tasks#run-tasks), which are like npm scripts defined in a `project.json` file.
 
-To be consistent in the `jscutlery/semver` docs, we have defined semantic release target task in the `projects.json` file as `version`.
+To be consistent in the `jscutlery/semver` docs, we have defined semantic release target task in the `project.json` file as `version`.
 
-This can be run with `npx nx run <project>:version` (e.g. `npx nx run app:version`).
+This can be run with `npx nx run <project>:version` (e.g. `npx nx run reactotron-app:version`).
 
 However, normally this will be run using `npx nx affected --target version --parallel=1 --base HEAD~1 --head HEAD`. The [affected](https://nx.dev/concepts/affected) command from `nx` will run the `version` task for the workspaces that have changed between the branches current commit and the last commit.
 
 ## `jscutlery/semver`
 
-To determine the new version, `jscutlery/semver` will look at the git tags on the repo, and look for an existing tag `<project>:<version>` (e.g. `app:1.0.0`). If it finds one, it will increment the version number based on the existing git tags.
+To determine the new version, `jscutlery/semver` will look at the git tags on the repo, and look for an existing tag `<project>@<version>` (e.g. `reactotron-app@1.0.0`). If it finds one, it will increment the version number based on the existing git tags.
 
 Settings for this plugin are managed using the `nx.json` and `project.json` files in a workspace.
 
