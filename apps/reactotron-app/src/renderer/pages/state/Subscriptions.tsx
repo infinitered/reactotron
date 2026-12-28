@@ -1,4 +1,4 @@
-import React, { useContext } from "react"
+import React, { useContext, useState } from "react"
 import {
   ReactotronContext,
   ContentView,
@@ -6,7 +6,7 @@ import {
   Header,
   EmptyState,
 } from "reactotron-core-ui"
-import { CommandType } from "reactotron-core-contract"
+import { CommandType, type Command } from "reactotron-core-contract"
 import { MdDelete, MdAdd, MdDeleteSweep, MdNotificationsNone, MdImportExport } from "react-icons/md"
 import styled from "styled-components"
 import { getApplicationKeyMap } from "react-hotkeys"
@@ -50,15 +50,10 @@ const SubscriptionRemove = styled.div`
   color: ${(props) => props.theme.foreground};
 `
 
-function getLatestChanges(commands: any[]) {
-  const changeCommands = commands.filter((c) => c.type === CommandType.StateValuesChange)
-  const latestChangeCommands = changeCommands.length > 0 ? changeCommands[0] : { payload: {} }
-  return latestChangeCommands.payload.changes || []
-}
-
 function Subscriptions() {
   const { commands, openSubscriptionModal } = useContext(ReactotronContext)
-  const { removeSubscription, clearSubscriptions } = useContext(StateContext)
+  const { subscriptions, removeSubscription, clearSubscriptions } = useContext(StateContext)
+  const [dismissed, setDismissed] = useState<{ command: Command | undefined; paths: string[] }>()
 
   // Get setup to show the right keybind!
   const subscriptionModalKeybind = getApplicationKeyMap().OpenSubscriptionModal
@@ -66,7 +61,13 @@ function Subscriptions() {
     ? getPlatformSequence(subscriptionModalKeybind)
     : null
 
-  const subscriptionValues = getLatestChanges(commands)
+  const latestChange = commands.find(
+    (command): command is Command<"state.values.change"> =>
+      command.type === CommandType.StateValuesChange
+  )
+  const changes = latestChange?.payload.changes ?? []
+  const dismissedPaths = dismissed && dismissed.command === latestChange ? dismissed.paths : []
+  const subscriptionValues = changes.filter(({ path }) => !dismissedPaths.includes(path))
 
   return (
     <Container>
@@ -102,6 +103,7 @@ function Subscriptions() {
             tip: "Clear",
             icon: MdDeleteSweep,
             onClick: () => {
+              setDismissed({ command: latestChange, paths: changes.map(({ path }) => path) })
               clearSubscriptions()
             },
           },
@@ -136,7 +138,11 @@ function Subscriptions() {
                   <MdDelete
                     size={24}
                     onClick={() => {
-                      removeSubscription(subscription.path)
+                      const { path } = subscription
+                      if (!subscriptions.includes(path)) return
+
+                      setDismissed({ command: latestChange, paths: [...dismissedPaths, path] })
+                      removeSubscription(path)
                     }}
                   />
                 </SubscriptionRemove>

@@ -1,6 +1,6 @@
 # reactotron-core-server
 
-This provides the core functionality of the servers allowing it talk to talk to the client.
+This provides the core functionality of the servers allowing it to talk to the client.
 
 It is used by [`reactotron-app`](https://github.com/infinitered/reactotron) and `reactotron-cli`.
 

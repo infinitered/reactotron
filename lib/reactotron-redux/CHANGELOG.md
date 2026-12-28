@@ -2,6 +2,15 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+### [3.2.2](https://github.com/infinitered/reactotron/compare/reactotron-redux@3.2.1...reactotron-redux@3.2.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **reactotron-redux:** return empty keys for primitive state paths ([#1616](https://github.com/infinitered/reactotron/issues/1616)) ([1782e45](https://github.com/infinitered/reactotron/commit/1782e45b85bed8a72ca2b8cf56ea67fd85e01c99)), closes [#1599](https://github.com/infinitered/reactotron/issues/1599)
+
+### [3.2.1](https://github.com/infinitered/reactotron/compare/reactotron-redux@3.2.0...reactotron-redux@3.2.1) (2025-09-16)
+
 ## [3.2.0](https://github.com/infinitered/reactotron/compare/reactotron-redux@3.1.11...reactotron-redux@3.2.0) (2025-03-16)
 
 
