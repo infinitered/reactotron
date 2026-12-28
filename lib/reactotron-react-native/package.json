@@ -83,7 +83,8 @@
     "react-native-builder-bob": "^0.40.13",
     "rimraf": "5.0.5",
     "ts-jest": "^29.1.1",
-    "typescript": "^4.9.5"
+    "typescript": "^4.9.5",
+    "whatwg-fetch": "^3.0.0"
   },
   "eslintConfig": {
     "root": false,
