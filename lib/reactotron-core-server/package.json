@@ -1,6 +1,6 @@
 {
   "name": "reactotron-core-server",
-  "version": "3.2.1",
+  "version": "3.3.0",
   "description": "Grants Reactotron servers the ability to talk to a Reactotron client.",
   "author": "Infinite Red",
   "license": "MIT",
@@ -45,7 +45,7 @@
     "mitt": "^3.0.1",
     "ramda": "0.28.0",
     "reactotron-core-contract": "workspace:*",
-    "ws": "^8.14.2"
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@babel/core": "^7.23.2",

@@ -2,6 +2,27 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+### [5.3.1](https://github.com/infinitered/reactotron/compare/reactotron-react-native@5.3.0...reactotron-react-native@5.3.1) (2026-08-13)
+
+
+### Bug Fixes
+
+* **reactotron-react-native:** harden fetch interceptor error isolation and restore ([#1615](https://github.com/infinitered/reactotron/issues/1615)) ([11162d7](https://github.com/infinitered/reactotron/commit/11162d76b450d2edf15532bb88034bda88ab917e)), closes [#1613](https://github.com/infinitered/reactotron/issues/1613) [#1613](https://github.com/infinitered/reactotron/issues/1613) [#1613](https://github.com/infinitered/reactotron/issues/1613) [#1613](https://github.com/infinitered/reactotron/issues/1613) [expo#46397](https://github.com/infinitered/expo/issues/46397)
+
+## [5.3.0](https://github.com/infinitered/reactotron/compare/reactotron-react-native@5.2.0...reactotron-react-native@5.3.0) (2026-08-13)
+
+
+### Features
+
+* **reactotron-react-native:** track Expo expo/fetch in the networking plugin ([#1613](https://github.com/infinitered/reactotron/issues/1613)) ([78d7258](https://github.com/infinitered/reactotron/commit/78d7258b3b162902f3334c10ee13da6d10bf7093)), closes [#1612](https://github.com/infinitered/reactotron/issues/1612)
+
+## [5.2.0](https://github.com/infinitered/reactotron/compare/reactotron-react-native@5.1.18...reactotron-react-native@5.2.0) (2026-05-28)
+
+
+### Features
+
+* **reactotron-react-native:** re-export McpRedaction types for mcpRedaction config ([#1611](https://github.com/infinitered/reactotron/issues/1611)) ([51aa50a](https://github.com/infinitered/reactotron/commit/51aa50a1d6559d7aa0de95b77106d2e96fe5c24b))
+
 ### [5.1.18](https://github.com/infinitered/reactotron/compare/reactotron-react-native@5.1.17...reactotron-react-native@5.1.18) (2025-10-13)
 
 

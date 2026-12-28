@@ -4,72 +4,34 @@ on:
   workflow_dispatch:
     inputs:
       pr_number:
-        description: 'PR number to trust'
+        description: "PR number to trust"
         required: true
+      head_sha:
+        description: "Full SHA of the commit you reviewed"
+        required: true
+
+permissions:
+  contents: write
 
 jobs:
   trust-fork:
     runs-on: ubuntu-latest
     steps:
-      - name: Generate unique identifier
-        id: gen_uid
-        run: echo "::set-output name=uid::$(date +%s)-${{ github.run_id }}"
-
       - name: Checkout repository
-        uses: actions/checkout@v2
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Setup Git
-        run: |
-          git config user.name github-actions
-          git config user.email github-actions@github.com
-
-      - name: Fetch PR details
-        id: pr
-        uses: actions/github-script@v6
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          script: |
-            const pr = await github.rest.pulls.get({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: parseInt(context.payload.inputs.pr_number)
-            });
-            core.setOutput('head_repo', pr.data.head.repo.full_name);
-            core.setOutput('head_branch', pr.data.head.ref);
-
-      - name: Fetch and push to trusted branch
+      - name: Push the reviewed commit to a trusted branch
+        shell: bash
         env:
-          FORK_REPO: ${{ steps.pr.outputs.head_repo }}
-          FORK_BRANCH: ${{ steps.pr.outputs.head_branch }}
-          UNIQUE_ID: ${{ steps.gen_uid.outputs.uid }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          HEAD_SHA: ${{ inputs.head_sha }}
         run: |
-          git remote add fork https://github.com/${FORK_REPO}.git
-          git fetch fork ${FORK_BRANCH}
-          git push origin fork/${FORK_BRANCH}:temp-ci-trusted-fork-${UNIQUE_ID} --force
-
-      - name: Cleanup
-        if: always()
-        run: |
-          git remote remove fork
-
-      - name: Schedule branch deletion
-        if: success()
-        env:
-          UNIQUE_ID: ${{ steps.gen_uid.outputs.uid }}
-        uses: actions/github-script@v6
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          script: |
-            const deleteDate = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(); // 24 hours from now
-            github.rest.actions.createWorkflowDispatch({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              workflow_id: 'trust-fork-pr-cleanup.yml',
-              ref: 'main',
-              inputs: {
-                branch_to_delete: `temp-ci-trusted-fork-${process.env.UNIQUE_ID}`,
-                delete_after: deleteDate
-              }
-            });
+          git fetch origin "refs/pull/${PR_NUMBER}/head"
+          actual=$(git rev-parse FETCH_HEAD)
+          if [[ $actual != "$HEAD_SHA" ]]; then
+            echo "::error::PR #${PR_NUMBER} is at ${actual}, not ${HEAD_SHA}. Review that commit and run again."
+            exit 1
+          fi
+          git push origin "${actual}:refs/heads/temp-ci-trusted-fork-$(date +%s)-${GITHUB_RUN_ID}"
