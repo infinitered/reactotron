@@ -1,4 +1,4 @@
-import React from "react"
+import React, { useId } from "react"
 import styled from "styled-components"
 import Tooltip from "../Tooltip"
 import { type TooltipProps } from "react-tooltip"
@@ -17,7 +17,8 @@ interface Props {
 }
 
 function ActionButton({ icon: Icon, tip, tipProps = {}, onClick }: Props) {
-  const tooltipId = tipProps.id || "tooltip-default"
+  const defaultTooltipId = useId()
+  const tooltipId = tipProps.id || defaultTooltipId
 
   return (
     <Container data-tip={tip} data-for={tooltipId} onClick={onClick}>
