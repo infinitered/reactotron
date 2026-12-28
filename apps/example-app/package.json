@@ -115,7 +115,7 @@
     }
   },
   "engines": {
-    "node": ">=16"
+    "node": ">=22"
   },
   "eslintConfig": {
     "root": true,

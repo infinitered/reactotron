@@ -8,7 +8,7 @@ It is used by [`reactotron-app`](https://github.com/infinitered/reactotron) and 
 
 ## CLI
 
-You can run the Reactotron server directly via npx:
+The CLI requires Node.js 22 or later. Run it with `npx`:
 
 ```bash
 npx reactotron-core-server --port 9090
