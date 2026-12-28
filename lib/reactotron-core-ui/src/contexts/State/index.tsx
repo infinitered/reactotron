@@ -36,39 +36,11 @@ const StateContext = React.createContext<Context>({
 })
 
 const Provider: FunctionComponent<any> = ({ children }) => {
-  const { subscriptions, addSubscription, removeSubscription, clearSubscriptions } =
-    useSubscriptions()
-
-  const {
-    snapshots,
-    isSnapshotRenameModalOpen,
-    renameingSnapshot,
-    createSnapshot,
-    restoreSnapshot,
-    removeSnapshot,
-    renameSnapshot,
-    openSnapshotRenameModal,
-    closeSnapshotRenameModal,
-  } = useSnapshots()
+  const subscriptions = useSubscriptions()
+  const snapshots = useSnapshots()
 
   return (
-    <StateContext.Provider
-      value={{
-        subscriptions,
-        addSubscription,
-        removeSubscription,
-        clearSubscriptions,
-        snapshots,
-        isSnapshotRenameModalOpen,
-        renameingSnapshot,
-        createSnapshot,
-        restoreSnapshot,
-        removeSnapshot,
-        renameSnapshot,
-        openSnapshotRenameModal,
-        closeSnapshotRenameModal,
-      }}
-    >
+    <StateContext.Provider value={{ ...subscriptions, ...snapshots }}>
       {children}
     </StateContext.Provider>
   )

@@ -55,10 +55,7 @@ function customCommandsReducer(state: CustomCommandState, action: Action) {
 
         if (commandIndex === -1) return
 
-        draftState.customCommands = [
-          ...draftState.customCommands.slice(0, commandIndex),
-          ...draftState.customCommands.slice(commandIndex + 1),
-        ]
+        draftState.customCommands.splice(commandIndex, 1)
       })
     case CustomCommandsActionType.CommandClear:
       return produce(state, (draftState) => {
