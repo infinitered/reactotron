@@ -10,7 +10,7 @@ import {
   summarizeCommand,
   summarizeNetworkEntry,
 } from "./serialization"
-import { createRedactor, type McpRedactionServerConfig } from "./redaction"
+import { createRedactor, type McpRedactionServerConfig, type Redactor } from "./redaction"
 
 interface AppInfo {
   id: number
@@ -73,6 +73,11 @@ function filterByClient(
   return commands
 }
 
+/** Must run before summarizing: a truncated body no longer parses, so key rules would skip it. */
+function redactPayload(cmd: Command, redactor: Redactor): Command {
+  return { ...cmd, payload: redactor.redact(cmd.payload, cmd.clientId) } as Command
+}
+
 function json(uri: URL, data: unknown, guidance?: string) {
   return {
     contents: [{
@@ -97,7 +102,7 @@ export function registerResources(
     const meta = connectionMeta(server)
     const events = filterByClient(commandBuffer, server)
     const summarized = [...events].reverse().map((cmd) =>
-      redactor.redact(summarizeCommand(cmd), cmd.clientId)
+      summarizeCommand(redactPayload(cmd, redactor))
     )
     return json(uri, { _meta: meta, eventCount: events.length, events: summarized },
       "Events are summarized. Use the timeline_by_type resource (e.g. reactotron://timeline/api.response) to get full payloads for a specific event type.")
@@ -172,7 +177,7 @@ export function registerResources(
       server
     )
     const entries = networkCommands.map((cmd) =>
-      redactor.redact(summarizeNetworkEntry(cmd), cmd.clientId)
+      summarizeNetworkEntry(redactPayload(cmd, redactor))
     )
     return json(uri, { _meta: meta, entries },
       "Network log is too large. Use timeline_by_type with type 'api.response' for full data, or clear_timeline to reset and capture fewer events.")
