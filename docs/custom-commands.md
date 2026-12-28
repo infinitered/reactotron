@@ -24,6 +24,27 @@ Reactotron.onCustomCommand({
 Reactotron.onCustomCommand("test", () => console.log("This is an example"))
 ```
 
+## Arguments
+
+Add `args` to show an input for each value your handler needs. Each arg takes:
+
+- `name`: the key your handler reads the value from. It must be unique within the command.
+- `type`: must be `ArgType.String`.
+- `placeholder` (optional): the hint shown in the empty input. Defaults to `name`.
+- `sensitive` (optional): masks the input, for values such as tokens and passwords.
+
+```js
+import { ArgType } from "reactotron-core-client"
+
+Reactotron.onCustomCommand({
+  command: "setApiToken",
+  handler: ({ token }) => setApiToken(token),
+  args: [{ name: "token", type: ArgType.String, placeholder: "Paste a token", sensitive: true }],
+})
+```
+
+`sensitive` only masks the input on screen. Reactotron still sends the value to your app as plain text, and anything your handler logs appears in the timeline.
+
 ## Unregistering a command
 
 ```js

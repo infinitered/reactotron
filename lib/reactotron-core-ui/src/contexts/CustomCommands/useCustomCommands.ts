@@ -8,7 +8,7 @@ import ReactotronContext from "../Reactotron"
 export type CustomCommandArg = {
   name: string
   placeholder?: string
-  hidden?: boolean
+  sensitive?: boolean
 }
 
 export interface CustomCommand {

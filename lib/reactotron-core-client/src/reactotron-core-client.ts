@@ -26,7 +26,7 @@ export interface CustomCommandArg {
   name: string
   type: ArgType
   placeholder?: string
-  hidden?: boolean
+  sensitive?: boolean
 }
 
 // #region Plugin Types

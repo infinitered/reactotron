@@ -1,11 +1,5 @@
 import type { CustomCommand } from "reactotron-core-ui"
-import React, { useReducer } from "react"
-import {
-  CustomCommandItemState,
-  CustomCommandItemActionType,
-  customCommandItemReducer,
-  customCommandItemReducerInitializer,
-} from "../reducers/customCommandItemReducer"
+import React, { useState } from "react"
 import styled from "styled-components"
 
 const ButtonContainer = styled.div`
@@ -64,25 +58,11 @@ export default function CustomCommandItem({
   sendCustomCommand,
 }: {
   customCommand: CustomCommand
-  sendCustomCommand: (command: string, args: CustomCommandItemState) => void
+  sendCustomCommand: (command: string, args: Record<string, string>) => void
 }) {
-  const [state, dispatch] = useReducer(
-    customCommandItemReducer,
-    customCommand.args,
-    customCommandItemReducerInitializer
+  const [argValues, setArgValues] = useState<Record<string, string>>(() =>
+    Object.fromEntries((customCommand.args ?? []).map((arg) => [arg.name, ""]))
   )
-
-  const handleArgInputChange = (argName: string) => {
-    return (event: React.ChangeEvent<HTMLInputElement>) => {
-      dispatch({
-        type: CustomCommandItemActionType.UPDATE_ARG,
-        payload: {
-          argName,
-          value: event.target.value,
-        },
-      })
-    }
-  }
 
   return (
     <ButtonContainer>
@@ -90,25 +70,25 @@ export default function CustomCommandItem({
       <Description>{customCommand.description || "No Description Provided"}</Description>
       {!!customCommand.args && customCommand.args.length > 0 && (
         <ArgsContainer>
-          {customCommand.args.map((arg) => {
-            const hidden = arg.hidden || false
-            return (
-              <ArgContainer key={arg.name}>
-                <ArgName>{arg.name}</ArgName>
-                <ArgInput
-                  type={hidden ? "password" : "text"}
-                  placeholder={arg.placeholder ?? arg.name}
-                  value={state[arg.name]}
-                  onChange={handleArgInputChange(arg.name)}
-                />
-              </ArgContainer>
-            )
-          })}
+          {customCommand.args.map((arg) => (
+            <ArgContainer key={arg.name}>
+              <ArgName>{arg.name}</ArgName>
+              <ArgInput
+                type={arg.sensitive ? "password" : "text"}
+                placeholder={arg.placeholder ?? arg.name}
+                value={argValues[arg.name]}
+                onChange={(event) => {
+                  const { value } = event.target
+                  setArgValues((values) => ({ ...values, [arg.name]: value }))
+                }}
+              />
+            </ArgContainer>
+          ))}
         </ArgsContainer>
       )}
       <SendButton
         onClick={() => {
-          sendCustomCommand(customCommand.command, state)
+          sendCustomCommand(customCommand.command, argValues)
         }}
       >
         Send Command

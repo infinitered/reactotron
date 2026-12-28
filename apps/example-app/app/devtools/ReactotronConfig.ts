@@ -6,7 +6,7 @@
 import { Platform, TurboModuleRegistry } from "react-native"
 
 import AsyncStorage from "@react-native-async-storage/async-storage"
-import { ArgType } from "reactotron-core-client"
+import { ArgType, type CustomCommandArg } from "reactotron-core-client"
 import { mst } from "reactotron-mst"
 import apisaucePlugin from "reactotron-apisauce"
 import { reactotronRedux } from "reactotron-redux"
@@ -46,13 +46,6 @@ if (Platform.OS !== "web") {
     },
     overlay: true,
   })
-}
-
-type Arg<AN extends string, AT extends ArgType = ArgType.String> = {
-  name: AN
-  type: AT
-  placeholder?: string
-  hidden?: boolean
 }
 
 /**
@@ -104,7 +97,7 @@ reactotron.onCustomCommand({
   },
 })
 
-reactotron.onCustomCommand<[Arg<"route">]>({
+reactotron.onCustomCommand<[{ name: "route"; type: ArgType.String }]>({
   command: "navigateTo",
   handler: (args) => {
     const { route } = args ?? {}
@@ -182,21 +175,14 @@ reactotron.onCustomCommand<[{ name: "key"; type: ArgType.String }]>({
   },
 })
 
-reactotron.onCustomCommand<[Arg<"data">]>({
-  title: "Log hidden data",
-  description: "Logs hidden input data",
-  command: "logHiddenData",
+reactotron.onCustomCommand<[CustomCommandArg & { name: "token"; type: ArgType.String }]>({
+  command: "setApiToken",
+  title: "Set API Token",
+  description: "Accepts a token without showing it on screen",
+  args: [{ name: "token", type: ArgType.String, placeholder: "Paste a token", sensitive: true }],
   handler: (args) => {
-    Reactotron.log(`Hidden data: ${args?.data}`)
+    Reactotron.log(args?.token ? "Received an API token" : "No API token provided")
   },
-  args: [
-    {
-      name: "data",
-      placeholder: "Provide hidden data",
-      hidden: true,
-      type: ArgType.String,
-    },
-  ],
 })
 
 /**
