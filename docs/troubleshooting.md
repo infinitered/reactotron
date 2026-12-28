@@ -55,6 +55,4 @@ As of 1.1.4, the proper IP address is auto-discovered. Simply leave the `configu
 
 ## Web
 
-If you are using Expo and open your app in a browser, having only integrated Reactotron for the native side, you will see some confusing errors.
-
-In this case you need to integrate Reactotron for *both* web and native by following this guide: [expo-web-and-native](./quick-start/expo-web-and-native.md)
+If your Expo app fails to load in the browser after you add Reactotron for native, check whether the browser bundle imports `reactotron-react-native`. Use the [Expo Web and Native quick start](./quick-start/expo-web-and-native.md) to load the platform-specific configs. Install the web client if you also want to connect the browser to Reactotron.
