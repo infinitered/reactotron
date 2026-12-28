@@ -15,32 +15,23 @@ jest.mock("reactotron-core-ui", () => {
       customCommands: [],
       sendCustomCommand: null,
     }),
-    EmptyState: ({ title, children }) =>
-      ReactActual.createElement(
-        "div",
-        null,
-        ReactActual.createElement("span", null, title),
-        children
-      ),
-    Header: ({ title, actions, children }) =>
-      ReactActual.createElement(
-        "div",
-        null,
-        title,
-        actions.map((action) =>
-          ReactActual.createElement(
-            "button",
-            {
-              "data-tip": action.tip,
-              key: action.tip,
-              onClick: action.onClick,
-              type: "button",
-            },
-            action.tip
-          )
-        ),
-        children
-      ),
+    EmptyState: ({ title, children }) => (
+      <div>
+        <span>{title}</span>
+        {children}
+      </div>
+    ),
+    Header: ({ title, actions, children }) => (
+      <div>
+        {title}
+        {actions.map(({ tip, onClick }) => (
+          <button key={tip} onClick={onClick} type="button">
+            {tip}
+          </button>
+        ))}
+        {children}
+      </div>
+    ),
   }
 })
 
@@ -94,19 +85,17 @@ const commands: CustomCommand[] = [
   },
 ]
 
-interface ProvidersProps {
-  children: React.ReactNode
+interface PageProps {
   customCommands?: CustomCommand[]
   selectedClientId: keyof typeof connections
   sendCustomCommand?: jest.Mock
 }
 
-function Providers({
-  children,
+function page({
   customCommands = commands,
   selectedClientId,
   sendCustomCommand = jest.fn(),
-}: ProvidersProps) {
+}: PageProps) {
   return (
     <ThemeProvider theme={theme}>
       <StandaloneContext.Provider
@@ -135,18 +124,10 @@ function Providers({
         }}
       >
         <CustomCommandsContext.Provider value={{ customCommands, sendCustomCommand }}>
-          {children}
+          <CustomCommands />
         </CustomCommandsContext.Provider>
       </StandaloneContext.Provider>
     </ThemeProvider>
-  )
-}
-
-function renderPage(props: Omit<ProvidersProps, "children">) {
-  return render(
-    <Providers {...props}>
-      <CustomCommands />
-    </Providers>
   )
 }
 
@@ -154,11 +135,10 @@ describe("CustomCommands", () => {
   it("shows and sends only commands from the selected connection", () => {
     const sendCustomCommand = jest.fn()
 
-    renderPage({ selectedClientId: "ios", sendCustomCommand })
+    render(page({ selectedClientId: "ios", sendCustomCommand }))
 
     expect(screen.getByText("Reload iOS")).toBeTruthy()
     expect(screen.queryByText("Clear Android Cache")).toBeNull()
-    expect(screen.getAllByText("Send Command")).toHaveLength(1)
 
     fireEvent.click(screen.getByText("Send Command"))
 
@@ -166,35 +146,28 @@ describe("CustomCommands", () => {
   })
 
   it("updates the command list when the selected connection changes", () => {
-    const view = renderPage({ selectedClientId: "ios" })
+    const view = render(page({ selectedClientId: "ios" }))
 
     expect(screen.getByText("Reload iOS")).toBeTruthy()
     expect(screen.queryByText("Clear Android Cache")).toBeNull()
 
-    view.rerender(
-      <Providers selectedClientId="android">
-        <CustomCommands />
-      </Providers>
-    )
+    view.rerender(page({ selectedClientId: "android" }))
 
     expect(screen.queryByText("Reload iOS")).toBeNull()
     expect(screen.getByText("Clear Android Cache")).toBeTruthy()
   })
 
   it("shows the empty state when only another connection has commands", () => {
-    renderPage({
-      selectedClientId: "android",
-      customCommands: [commands[0]],
-    })
+    render(page({ selectedClientId: "android", customCommands: [commands[0]] }))
 
     expect(screen.getByText("No Custom Commands")).toBeTruthy()
     expect(screen.queryByText("Reload iOS")).toBeNull()
   })
 
   it("does not reveal another connection's commands through search", () => {
-    const { container } = renderPage({ selectedClientId: "ios" })
+    render(page({ selectedClientId: "ios" }))
 
-    fireEvent.click(container.querySelector('[data-tip="Search"]'))
+    fireEvent.click(screen.getByRole("button", { name: "Search" }))
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "android" } })
 
     expect(screen.queryByText("Clear Android Cache")).toBeNull()
@@ -202,12 +175,9 @@ describe("CustomCommands", () => {
   })
 
   it("keeps single-connection search results working", () => {
-    const { container } = renderPage({
-      selectedClientId: "ios",
-      customCommands: [commands[0]],
-    })
+    render(page({ selectedClientId: "ios", customCommands: [commands[0]] }))
 
-    fireEvent.click(container.querySelector('[data-tip="Search"]'))
+    fireEvent.click(screen.getByRole("button", { name: "Search" }))
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "reload" } })
 
     expect(screen.getByText("Reload iOS")).toBeTruthy()
