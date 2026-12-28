@@ -26,6 +26,7 @@
     "build": "tsup",
     "clean": "rimraf ./dist",
     "test": "jest",
+    "ci:test": "yarn test --runInBand",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

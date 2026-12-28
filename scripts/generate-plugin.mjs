@@ -24,8 +24,6 @@ const filesToCopy = [
   "tsconfig.json",
   "LICENSE",
   ".babelrc",
-  ".prettierignore",
-  ".prettierrc",
   ".gitignore",
 ]
 

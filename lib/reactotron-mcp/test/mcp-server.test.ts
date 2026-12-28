@@ -627,6 +627,74 @@ describe("timeline summarization", () => {
   })
 })
 
+describe("redaction of truncated previews", () => {
+  const secrets = {
+    password: "fake-password",
+    access_token: "fake-token",
+    padding: "x".repeat(800),
+  }
+
+  async function readResource(uri: string, command: object): Promise<string> {
+    const app = await connectMockApp(relayPort)
+    try {
+      app.send(JSON.stringify(command))
+      await new Promise((r) => setTimeout(r, 150))
+      const res = await mcpRequest(mcpPort, {
+        jsonrpc: "2.0",
+        method: "resources/read",
+        id: 1,
+        params: { uri },
+      })
+      return parseSSE(res.body).result.contents[0].text
+    } finally {
+      app.close()
+    }
+  }
+
+  test.each([
+    ["object", secrets],
+    ["JSON string", JSON.stringify(secrets)],
+  ])("redacts long %s bodies in the network log", async (_, body) => {
+    const text = await readResource("reactotron://network/log", {
+      type: "api.response",
+      payload: {
+        request: { method: "POST", url: "https://example.com/login", data: body },
+        response: { status: 200, body },
+      },
+    })
+
+    expect(text).toContain("[REDACTED]")
+    expect(text).not.toContain("fake-password")
+    expect(text).not.toContain("fake-token")
+  })
+
+  test.each([
+    ["long object", secrets],
+    ["short object", { password: "fake-password" }],
+    ["long JSON string", JSON.stringify(secrets)],
+  ])("redacts %s log messages in the timeline", async (_, message) => {
+    const text = await readResource("reactotron://timeline", {
+      type: "log",
+      payload: { level: "debug", message },
+    })
+
+    expect(text).toContain("[REDACTED]")
+    expect(text).not.toContain("fake-password")
+    expect(text).not.toContain("fake-token")
+  })
+
+  test("redacts long payloads of other command types in the timeline", async () => {
+    const text = await readResource("reactotron://timeline", {
+      type: "display",
+      payload: secrets,
+    })
+
+    expect(text).toContain("[REDACTED]")
+    expect(text).not.toContain("fake-password")
+    expect(text).not.toContain("fake-token")
+  })
+})
+
 describe("large response truncation", () => {
   test("request_state truncates oversized state with guidance message", async () => {
     const app = await connectMockApp(relayPort)

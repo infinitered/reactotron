@@ -1,37 +1,30 @@
 name: Cleanup Trusted Branch
 
 on:
+  schedule:
+    - cron: "17 * * * *"
   workflow_dispatch:
-    inputs:
-      branch_to_delete:
-        description: 'Branch to delete'
-        required: true
-      delete_after:
-        description: 'Delete after (ISO 8601 date)'
-        required: true
+
+permissions:
+  contents: write
 
 jobs:
   cleanup:
     runs-on: ubuntu-latest
     steps:
-      - name: Check if it's time to delete
-        id: check_time
-        run: |
-          current_time=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-          if [[ "$current_time" > "${{ github.event.inputs.delete_after }}" ]]; then
-            echo "::set-output name=should_delete::true"
-          else
-            echo "::set-output name=should_delete::false"
-          fi
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - name: Delete branch
-        if: steps.check_time.outputs.should_delete == 'true'
-        uses: actions/github-script@v6
-        with:
-          github-token: ${{secrets.GITHUB_TOKEN}}
-          script: |
-            github.rest.git.deleteRef({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              ref: 'heads/${{ github.event.inputs.branch_to_delete }}'
-            });
+      - name: Delete trusted branches older than 24 hours
+        shell: bash
+        run: |
+          cutoff=$(( $(date +%s) - 86400 ))
+          git ls-remote --heads origin 'temp-ci-trusted-fork-*' | while read -r _ ref; do
+            branch=${ref#refs/heads/}
+            # Trust Fork PR names branches temp-ci-trusted-fork-<epoch seconds>-<run id>
+            created=${branch#temp-ci-trusted-fork-}
+            created=${created%%-*}
+            if [[ $created =~ ^[0-9]+$ ]] && (( created < cutoff )); then
+              git push origin --delete "$branch"
+            fi
+          done
