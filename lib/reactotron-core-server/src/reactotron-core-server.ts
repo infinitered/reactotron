@@ -1,5 +1,9 @@
 import { find, propEq, without, forEach, pluck, reject, equals, mergeRight, includes } from "ramda"
-import { createServer as createHttpsServer, ServerOptions as HttpsServerOptions } from "https"
+import {
+  createServer as createHttpsServer,
+  type Server as HttpsServer,
+  type ServerOptions as HttpsServerOptions,
+} from "https"
 import type {
   ServerEventMap,
   ServerOptions,
@@ -107,6 +111,11 @@ export default class Server {
   wss: WebSocketServer
 
   /**
+   * The HTTPS server behind the web socket. Only set when TLS is configured.
+   */
+  httpsServer?: HttpsServer
+
+  /**
    * Holds the currently connected clients.
    */
   connections = []
@@ -155,18 +164,19 @@ export default class Server {
 
     if (!httpsServerOptions) {
       this.wss = new WebSocketServer({ port })
-      this.wss.on("error", (error) => {
-        if (error.message.includes("EADDRINUSE")) {
-          this.emitter.emit("portUnavailable", port)
-        } else {
-          console.error(error)
-        }
-      })
     } else {
-      const server = createHttpsServer(httpsServerOptions)
-      this.wss = new WebSocketServer({ server })
-      server.listen(port)
+      this.httpsServer = createHttpsServer(httpsServerOptions)
+      this.wss = new WebSocketServer({ server: this.httpsServer })
+      this.httpsServer.listen(port)
     }
+
+    this.wss.on("error", (error) => {
+      if (error.message.includes("EADDRINUSE")) {
+        this.emitter.emit("portUnavailable", port)
+      } else {
+        console.error(error)
+      }
+    })
 
     if (this.keepAlive) {
       clearInterval(this.keepAlive)
@@ -369,6 +379,8 @@ export default class Server {
     }
 
     this.wss.close()
+    // ws only closes HTTP servers that it created itself
+    this.httpsServer?.close()
 
     // trigger the stop message
     this.emitter.emit("stop")

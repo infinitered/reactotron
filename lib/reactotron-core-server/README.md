@@ -22,17 +22,13 @@ npx reactotron-core-server --port 9090
 ### TLS/WSS Options
 
 - `--wss-pfx <path>` - Path to PFX certificate file
-- `--wss-cert <path>` - Path to certificate file
-- `--wss-key <path>` - Path to key file
-- `--wss-passphrase <passphrase>` - Passphrase for certificate
+- `--wss-cert <path>` - Path to certificate file (requires `--wss-key`)
+- `--wss-key <path>` - Path to key file (requires `--wss-cert`)
+- `--wss-passphrase <passphrase>` - Passphrase for the PFX or key file
+
+Use either `--wss-pfx`, or both `--wss-cert` and `--wss-key`. The server refuses to start when the TLS options are incomplete.
 
 ### Examples
-
-**Basic usage:**
-
-```bash
-npx reactotron-core-server --port 9090
-```
 
 **TLS with PFX certificate:**
 
