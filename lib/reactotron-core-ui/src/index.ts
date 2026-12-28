@@ -6,7 +6,7 @@ import ActionButton from "./components/ActionButton"
 import ContentView from "./components/ContentView"
 import EmptyState from "./components/EmptyState"
 import Header from "./components/Header"
-import Modal from "./components/Modal"
+import Modal, { setModalAppElement } from "./components/Modal"
 import RandomJoke from "./components/RandomJoke"
 import ReactotronAppProvider from "./components/ReactotronAppProvider"
 import TimelineCommand from "./components/TimelineCommand"
@@ -56,6 +56,7 @@ export {
   ReactotronContext,
   ReactotronProvider,
   repairSerialization,
+  setModalAppElement,
   SnapshotRenameModal,
   StateContext,
   StateProvider,

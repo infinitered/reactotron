@@ -16,6 +16,17 @@ const Content = styled.div`
   color: ${(props) => props.theme.string};
 `
 
+const ReloadButton = styled.button`
+  margin-top: 18px;
+  padding: 6px 12px;
+  border: 1px solid ${(props) => props.theme.highlight};
+  border-radius: 4px;
+  background-color: ${(props) => props.theme.backgroundHighlight};
+  color: ${(props) => props.theme.foregroundLight};
+  font: inherit;
+  cursor: pointer;
+`
+
 interface Props {
   isOpen: boolean
   onClose: () => void
@@ -35,7 +46,8 @@ const DiagnosticModal: FunctionComponent<Props> = ({
     if (!isOpen) return undefined
 
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Enter") {
+      if (e.key === "Enter" && !e.defaultPrevented) {
+        e.preventDefault()
         onRefresh()
       }
     }
@@ -54,7 +66,7 @@ const DiagnosticModal: FunctionComponent<Props> = ({
       onClose={onClose}
       additionalKeystrokes={
         <KeystrokeContainer>
-          <Keystroke>ENTER</Keystroke> Refresh Connection
+          <Keystroke>ENTER</Keystroke> Reload Reactotron
         </KeystrokeContainer>
       }
     >
@@ -63,6 +75,10 @@ const DiagnosticModal: FunctionComponent<Props> = ({
 
       <Heading>Server Status</Heading>
       <Content>{serverStatusText}</Content>
+
+      <ReloadButton type="button" onClick={onRefresh}>
+        Reload Reactotron
+      </ReloadButton>
     </Modal>
   )
 }

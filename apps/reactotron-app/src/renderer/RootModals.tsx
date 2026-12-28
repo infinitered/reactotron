@@ -6,7 +6,6 @@ import {
   StateContext,
   DiagnosticModal,
 } from "reactotron-core-ui"
-import configStore from "./config"
 import StandaloneContext from "./contexts/Standalone"
 import { getServerStatusData } from "./components/SideBar/Sidebar"
 import McpSettingsModal from "./components/McpSettingsModal"
@@ -34,7 +33,7 @@ function RootModals() {
     mcpRedactionConfig,
     updateMcpRedactionConfig,
   } = useContext(StandaloneContext)
-  const { serverStatusText } = getServerStatusData(serverStatus)
+  const { port, serverStatusText } = getServerStatusData(serverStatus)
 
   const dispatchAction = (action: any) => {
     sendCommand("state.action.dispatch", { action })
@@ -65,7 +64,7 @@ function RootModals() {
       <DiagnosticModal
         isOpen={isDiagnosticModalOpen}
         onClose={closeDiagnosticModal}
-        port={configStore.get("serverPort")}
+        port={port}
         serverStatusText={serverStatusText}
         onRefresh={() => {
           window.location.reload()

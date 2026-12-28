@@ -12,6 +12,7 @@ import { FaMagic } from "react-icons/fa"
 import styled from "styled-components"
 
 import SideBarButton from "../SideBarButton"
+import configStore from "../../config"
 import { reactotronLogo } from "../../images"
 import { ServerStatus } from "../../contexts/Standalone/useStandalone"
 import { ReactotronContext } from "reactotron-core-ui"
@@ -35,6 +36,7 @@ const Spacer = styled.div`
 `
 
 export function getServerStatusData(serverStatus: ServerStatus) {
+  const port = configStore.get("serverPort")
   let serverStatusIcon = MdMobiledataOff
   let serverStatusColor
   let serverStatusText = "Stopped"
@@ -45,10 +47,10 @@ export function getServerStatusData(serverStatus: ServerStatus) {
   if (serverStatus === "portUnavailable") {
     serverStatusIcon = MdWarning
     serverStatusColor = "yellow"
-    serverStatusText = "Port 9090 unavailable"
+    serverStatusText = `Port ${port} unavailable`
   }
 
-  return { serverStatusIcon, serverStatusText, serverStatusColor }
+  return { port, serverStatusIcon, serverStatusText, serverStatusColor }
 }
 
 function SideBar({ isOpen, serverStatus }: { isOpen: boolean; serverStatus: ServerStatus }) {
