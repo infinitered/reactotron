@@ -2,6 +2,13 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+### [3.1.1](https://github.com/infinitered/reactotron/compare/reactotron-core-ui@3.1.0...reactotron-core-ui@3.1.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **reactotron-core-ui:** make "Copy as cURL" send the logged request ([#1634](https://github.com/infinitered/reactotron/issues/1634)) ([41d0309](https://github.com/infinitered/reactotron/commit/41d030910102d74490f1ea98fbad465dd19fb4d2))
+
 ## [3.1.0](https://github.com/infinitered/reactotron/compare/reactotron-core-ui@3.0.0...reactotron-core-ui@3.1.0) (2026-12-29)
 
 
