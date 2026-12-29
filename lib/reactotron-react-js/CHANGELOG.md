@@ -2,6 +2,17 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [4.0.0](https://github.com/infinitered/reactotron/compare/reactotron-react-js@3.3.17...reactotron-react-js@4.0.0) (2026-12-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* Remove the storybook export, useReactNative storybook option, and storybookSwitcher wrapper from reactotron-react-native. Remove the Storybook command from reactotron-core-contract. Apps can use Storybook's own entry point independently of Reactotron.
+
+### Features
+
+* remove Storybook integration ([#1545](https://github.com/infinitered/reactotron/issues/1545)) [skip ci] ([98683df](https://github.com/infinitered/reactotron/commit/98683df490d517c2471d203791f8ffbc440afd93))
+
 ### [3.3.17](https://github.com/infinitered/reactotron/compare/reactotron-react-js@3.3.16...reactotron-react-js@3.3.17) (2025-09-16)
 
 ### [3.3.16](https://github.com/infinitered/reactotron/compare/reactotron-react-js@3.3.15...reactotron-react-js@3.3.16) (2025-01-07)
