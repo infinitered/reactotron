@@ -5,15 +5,19 @@ import type { Command } from "reactotron-core-contract"
 import { CommandType } from "reactotron-core-contract"
 import ReactotronContext from "../Reactotron"
 
+export type CustomCommandArg = {
+  name: string
+  placeholder?: string
+  sensitive?: boolean
+}
+
 export interface CustomCommand {
   clientId: string
   id: string
   title?: string
   command: string
   description?: string
-  args?: {
-    name: string
-  }[]
+  args?: CustomCommandArg[]
 }
 
 interface CustomCommandState {
@@ -51,10 +55,7 @@ function customCommandsReducer(state: CustomCommandState, action: Action) {
 
         if (commandIndex === -1) return
 
-        draftState.customCommands = [
-          ...draftState.customCommands.slice(0, commandIndex),
-          ...draftState.customCommands.slice(commandIndex + 1),
-        ]
+        draftState.customCommands.splice(commandIndex, 1)
       })
     case CustomCommandsActionType.CommandClear:
       return produce(state, (draftState) => {

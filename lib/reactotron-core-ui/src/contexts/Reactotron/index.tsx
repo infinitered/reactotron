@@ -56,37 +56,11 @@ const Provider: FunctionComponent<React.PropsWithChildren<Props>> = ({
   addCommandListener,
   children,
 }) => {
-  const {
-    isDispatchModalOpen,
-    dispatchModalInitialAction,
-    openDispatchModal,
-    closeDispatchModal,
-    isSubscriptionModalOpen,
-    openSubscriptionModal,
-    closeSubscriptionModal,
-    isDiagnosticModalOpen,
-    openDiagnosticModal,
-    closeDiagnosticModal,
-  } = useReactotron()
+  const modals = useReactotron()
 
   return (
     <ReactotronContext.Provider
-      value={{
-        commands,
-        sendCommand,
-        clearCommands,
-        addCommandListener,
-        isDispatchModalOpen,
-        dispatchModalInitialAction,
-        openDispatchModal,
-        closeDispatchModal,
-        isSubscriptionModalOpen,
-        openSubscriptionModal,
-        closeSubscriptionModal,
-        isDiagnosticModalOpen,
-        openDiagnosticModal,
-        closeDiagnosticModal,
-      }}
+      value={{ commands, sendCommand, clearCommands, addCommandListener, ...modals }}
     >
       {children}
     </ReactotronContext.Provider>

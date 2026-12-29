@@ -336,7 +336,7 @@ function redactStringValue(value: string, ctx: RedactionContext): string {
     if (result.includes("?")) {
       result = redactUrlQueryParams(result, sensitiveKeysLower)
     } else if (looksLikeFormEncoded(result)) {
-      result = redactFormEncodedParams(result, sensitiveKeysLower)
+      result = redactParams(result, sensitiveKeysLower)
     }
   }
 
@@ -357,8 +357,8 @@ function looksLikeFormEncoded(value: string): boolean {
   return FORM_ENCODED_RE.test(value)
 }
 
-/** Redact values in a form-urlencoded body where the param name matches sensitiveKeys. */
-function redactFormEncodedParams(value: string, sensitiveKeysLower: Set<string>): string {
+/** Redact matching parameters in a form body or URL query string. */
+function redactParams(value: string, sensitiveKeysLower: Set<string>): string {
   return value.split("&").map((param) => {
     const eqIndex = param.indexOf("=")
     if (eqIndex === -1) return param
@@ -383,17 +383,7 @@ function redactUrlQueryParams(value: string, sensitiveKeysLower: Set<string>): s
   const qs = hashIndex === -1 ? queryString : queryString.slice(0, hashIndex)
   const fragment = hashIndex === -1 ? "" : queryString.slice(hashIndex)
 
-  const redactedParams = qs.split("&").map((param) => {
-    const eqIndex = param.indexOf("=")
-    if (eqIndex === -1) return param
-    const name = param.slice(0, eqIndex)
-    if (sensitiveKeysLower.has(name.toLowerCase())) {
-      return `${name}=${REDACTED}`
-    }
-    return param
-  }).join("&")
-
-  return base + redactedParams + fragment
+  return base + redactParams(qs, sensitiveKeysLower) + fragment
 }
 
 function matchesStatePath(currentPath: string, patterns: string[]): boolean {

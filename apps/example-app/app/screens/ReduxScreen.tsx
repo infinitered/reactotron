@@ -1,8 +1,8 @@
 import React from "react"
 import { ScrollView, TextStyle, View, ViewStyle } from "react-native"
 import { useDispatch, useSelector } from "react-redux"
-import { Button, Text } from "app/components"
-import { Repo } from "app/components/Repo"
+import { Text } from "app/components"
+import { Repo, RepoPicker } from "app/components/Repo"
 import { AppStackScreenProps } from "app/navigators"
 import { colors, spacing } from "app/theme"
 import type { AppDispatch, RootState } from "app/redux"
@@ -18,10 +18,6 @@ export const ReduxScreen: React.FC<ReduxScreenProps> = function ReduxScreen() {
   const { avatar, name, message, repoName } = useSelector((state: RootState) => state.repo)
   const { size, speed } = useSelector((state: RootState) => state.logo)
 
-  const requestReactotron = () => dispatch(fetchAsync("reactotron/reactotron"))
-  const requestReactNative = () => dispatch(fetchAsync("facebook/react-native"))
-  const requestMobx = () => dispatch(fetchAsync("mobxjs/mobx"))
-  const requestRedux = () => dispatch(fetchAsync("reactjs/redux"))
   const faster = () => dispatch(changeSpeed(10))
   const slower = () => dispatch(changeSpeed(50))
   const bigger = () => dispatch(changeSize(140))
@@ -38,12 +34,10 @@ export const ReduxScreen: React.FC<ReduxScreenProps> = function ReduxScreen() {
         <Text style={$text}>Use the buttons beside the avatar to dispatch redux events!</Text>
       </View>
       <View style={{ marginTop: spacing.lg }}>
-        <View style={$buttons}>
-          <Button textStyle={$darkText} tx="repos.reactotron" onPress={requestReactotron} />
-          <Button textStyle={$darkText} tx="repos.redux" onPress={requestRedux} />
-          <Button textStyle={$darkText} tx="repos.mobx" onPress={requestMobx} />
-          <Button textStyle={$darkText} tx="repos.reactNative" onPress={requestReactNative} />
-        </View>
+        <RepoPicker
+          reactotronRepo="reactotron/reactotron"
+          onSelect={(name) => dispatch(fetchAsync(name))}
+        />
         <Repo
           avatar={avatar}
           repo={repoName}
@@ -65,13 +59,6 @@ export const ReduxScreen: React.FC<ReduxScreenProps> = function ReduxScreen() {
   )
 }
 
-const $buttons: ViewStyle = {
-  flexDirection: "row",
-  flexWrap: "wrap",
-  marginBottom: 20,
-  justifyContent: "center",
-}
-
 const $container: ViewStyle = {
   flex: 1,
   backgroundColor: colors.background,
@@ -82,7 +69,4 @@ const $topContainer: ViewStyle = {
 }
 const $text: TextStyle = {
   color: colors.text,
-}
-const $darkText: TextStyle = {
-  color: colors.textDim,
 }

@@ -2,6 +2,13 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [0.3.0](https://github.com/infinitered/reactotron/compare/reactotron-react-native-mmkv@0.2.9...reactotron-react-native-mmkv@0.3.0) (2026-12-29)
+
+
+### Features
+
+* **custom-commands:** add placeholder and sensitive options to command args ([#1456](https://github.com/infinitered/reactotron/issues/1456)) [skip ci] ([71aacf8](https://github.com/infinitered/reactotron/commit/71aacf816f80ad19da2f6fd877cec8940e611186))
+
 ### [0.2.9](https://github.com/infinitered/reactotron/compare/reactotron-react-native-mmkv@0.2.8...reactotron-react-native-mmkv@0.2.9) (2025-09-16)
 
 ### [0.2.8](https://github.com/infinitered/reactotron/compare/reactotron-react-native-mmkv@0.2.7...reactotron-react-native-mmkv@0.2.8) (2025-01-07)

@@ -37,43 +37,9 @@ const TimelineContext = React.createContext<Context>({
 })
 
 const Provider: FunctionComponent<any> = ({ children }) => {
-  const {
-    isSearchOpen,
-    toggleSearch,
-    openSearch,
-    closeSearch,
-    search,
-    setSearch,
-    isFilterOpen,
-    openFilter,
-    closeFilter,
-    isReversed,
-    toggleReverse,
-    hiddenCommands,
-    setHiddenCommands,
-  } = useTimeline()
+  const value = useTimeline()
 
-  return (
-    <TimelineContext.Provider
-      value={{
-        isSearchOpen,
-        toggleSearch,
-        openSearch,
-        closeSearch,
-        search,
-        setSearch,
-        isFilterOpen,
-        openFilter,
-        closeFilter,
-        isReversed,
-        toggleReverse,
-        hiddenCommands,
-        setHiddenCommands,
-      }}
-    >
-      {children}
-    </TimelineContext.Provider>
-  )
+  return <TimelineContext.Provider value={value}>{children}</TimelineContext.Provider>
 }
 
 export default TimelineContext

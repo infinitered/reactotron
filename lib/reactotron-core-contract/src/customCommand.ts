@@ -6,6 +6,8 @@ export interface CustomCommandRegisterPayload {
   args?: Array<{
     name: string
     type: string
+    placeholder?: string
+    sensitive?: boolean
   }>
 }
 

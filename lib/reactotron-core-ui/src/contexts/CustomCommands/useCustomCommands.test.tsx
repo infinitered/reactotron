@@ -7,12 +7,15 @@ import { CommandType } from "reactotron-core-contract"
 
 import useCustomCommands from "./useCustomCommands"
 
-function buildContextValues({ addCommandListener = null } = {}) {
-  return {
+function renderCustomCommands() {
+  let addCallback = null
+  const contextValues = {
     commands: [],
     sendCommand: jest.fn(),
     clearCommands: jest.fn(),
-    addCommandListener: addCommandListener || jest.fn(),
+    addCommandListener: (callback) => {
+      addCallback = callback
+    },
     isDispatchModalOpen: false,
     dispatchModalInitialAction: "",
     openDispatchModal: jest.fn(),
@@ -24,23 +27,17 @@ function buildContextValues({ addCommandListener = null } = {}) {
     openDiagnosticModal: jest.fn(),
     closeDiagnosticModal: jest.fn(),
   }
+  const { result } = renderHook(() => useCustomCommands(), {
+    wrapper: ({ children }) => (
+      <ReactotronContext.Provider value={contextValues}>{children}</ReactotronContext.Provider>
+    ),
+  })
+  return { result, addCallback }
 }
 
 describe("contexts/CustomCommands/useCustomCommands", () => {
   it("should add and remove custom commands", () => {
-    let addCallback = null
-
-    const contextValues = buildContextValues({
-      addCommandListener: (callback) => {
-        addCallback = callback
-      },
-    })
-
-    const { result } = renderHook(() => useCustomCommands(), {
-      wrapper: ({ children }) => (
-        <ReactotronContext.Provider value={contextValues}>{children}</ReactotronContext.Provider>
-      ),
-    })
+    const { result, addCallback } = renderCustomCommands()
 
     expect(result.current.customCommands).toEqual([])
 
@@ -75,19 +72,7 @@ describe("contexts/CustomCommands/useCustomCommands", () => {
   })
 
   it("should clear all commands after a reconnect", () => {
-    let addCallback = null
-
-    const contextValues = buildContextValues({
-      addCommandListener: (callback) => {
-        addCallback = callback
-      },
-    })
-
-    const { result } = renderHook(() => useCustomCommands(), {
-      wrapper: ({ children }) => (
-        <ReactotronContext.Provider value={contextValues}>{children}</ReactotronContext.Provider>
-      ),
-    })
+    const { result, addCallback } = renderCustomCommands()
 
     expect(result.current.customCommands).toEqual([])
 

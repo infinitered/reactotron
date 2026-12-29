@@ -140,7 +140,7 @@ describe("CustomCommands", () => {
     expect(screen.getByText("Reload iOS")).toBeTruthy()
     expect(screen.queryByText("Clear Android Cache")).toBeNull()
 
-    fireEvent.click(screen.getByText("Send Command"))
+    fireEvent.click(screen.getByRole("button", { name: "Send Command" }))
 
     expect(sendCustomCommand).toHaveBeenCalledWith("reload-ios", {})
   })
@@ -182,5 +182,28 @@ describe("CustomCommands", () => {
 
     expect(screen.getByText("Reload iOS")).toBeTruthy()
     expect(screen.queryByText("No Custom Commands")).toBeNull()
+  })
+
+  it("masks sensitive args and sends their values", () => {
+    const sendCustomCommand = jest.fn()
+    const customCommands: CustomCommand[] = [
+      {
+        clientId: connections.ios.clientId,
+        id: "token-command",
+        command: "set-token",
+        args: [{ name: "token", placeholder: "Paste a token", sensitive: true }, { name: "label" }],
+      },
+    ]
+
+    render(page({ selectedClientId: "ios", customCommands, sendCustomCommand }))
+
+    const token = screen.getByPlaceholderText("Paste a token")
+    expect(token.getAttribute("type")).toBe("password")
+    expect(screen.getByPlaceholderText("label").getAttribute("type")).toBe("text")
+
+    fireEvent.change(token, { target: { value: "abc123" } })
+    fireEvent.click(screen.getByText("Send Command"))
+
+    expect(sendCustomCommand).toHaveBeenCalledWith("set-token", { token: "abc123", label: "" })
   })
 })

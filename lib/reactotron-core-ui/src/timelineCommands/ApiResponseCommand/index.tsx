@@ -1,4 +1,4 @@
-import React, { useState, FunctionComponent } from "react"
+import React, { useMemo, useState, FunctionComponent } from "react"
 import styled from "styled-components"
 import { MdCallReceived, MdCallMade, MdReceipt, MdContentCopy } from "react-icons/md"
 import type { ApiResponsePayload } from "reactotron-core-contract"
@@ -142,10 +142,14 @@ const ApiResponseCommand: FunctionComponent<Props> = ({
   const request: ApiRequest = isObject(payload.request) ? payload.request : {}
   const response: ApiResponse = isObject(payload.response) ? payload.response : {}
   const url = typeof request.url === "string" ? request.url : ""
+  const requestData = !isOpen && typeof request.data === "string" ? request.data : undefined
+  const operationName = useMemo(
+    () => (requestData === undefined ? "" : formatOperationName(requestData)),
+    [requestData]
+  )
   let preview = ""
   if (!isOpen) {
     const cleanedUrl = url.replace(/^http(s):\/\/[^/]+/i, "").replace(/\?.*$/i, "")
-    const operationName = typeof request.data === "string" ? formatOperationName(request.data) : ""
     preview = [
       typeof request.method === "string" ? request.method.toUpperCase() : "",
       cleanedUrl,
