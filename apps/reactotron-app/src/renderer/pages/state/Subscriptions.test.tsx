@@ -258,6 +258,31 @@ it("offers the path for a direct subscription alongside a broader wildcard", () 
   })
 })
 
+it.each([
+  { changes: [{ path: "repo.release", value: { name: "Reactotron" } }], path: "repo.release.name" },
+  { changes: [{ path: "repo.release", value: { channel: "stable" } }], path: null },
+])("checks nested wildcard results against the parent state ($path)", ({ changes, path }) => {
+  render(
+    <TestSubscriptions
+      initialSubscriptions={["repo.*", "repo.release.*"]}
+      receivedCommands={[
+        {
+          type: CommandType.StateValuesChange,
+          payload: { changes: [...changes, { path: "repo.release.name", value: "Reactotron" }] },
+        },
+      ]}
+    />
+  )
+
+  fireEvent.contextMenu(screen.getByText("repo.release.name"))
+  expect(ipcRenderer.send).toHaveBeenCalledWith("subscription-copy-menu", {
+    path,
+    value: "Reactotron",
+    x: 0,
+    y: 0,
+  })
+})
+
 it("copies a JSON string verbatim when invoked from its preview", () => {
   const { container } = renderChange("response", ' {"status":200}\n')
 

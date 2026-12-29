@@ -53,6 +53,26 @@ const SubscriptionRemove = styled.div`
   color: ${(props) => props.theme.foreground};
 `
 
+function hasReportedChild(
+  changes: Command<"state.values.change">["payload"]["changes"],
+  wildcardPrefix: string,
+  path: string
+) {
+  const [key, ...segments] = path.slice(wildcardPrefix.length).split(".")
+  let value: unknown = changes.find((change) => change.path === wildcardPrefix + key)?.value
+  for (const segment of segments) {
+    if (
+      value === null ||
+      typeof value !== "object" ||
+      !Object.prototype.hasOwnProperty.call(value, segment)
+    ) {
+      return false
+    }
+    value = value[segment]
+  }
+  return true
+}
+
 function subscriptionCopyPath(prefix: string | null, segments: string[] = []) {
   if (prefix === null || segments.some((segment) => segment.includes("."))) return null
   if (!prefix && segments.length === 0) return "*"
@@ -105,6 +125,10 @@ function Subscriptions() {
   const changes = latestChange?.payload.changes ?? []
   const dismissedPaths = dismissed && dismissed.command === latestChange ? dismissed.paths : []
   const subscriptionValues = changes.filter(({ path }) => !dismissedPaths.includes(path))
+  const wildcardPrefixes = subscriptions
+    .filter((path) => path.endsWith(".*"))
+    .map((path) => path.slice(0, -1))
+    .sort((a, b) => a.length - b.length)
 
   return (
     <Container>
@@ -162,15 +186,18 @@ function Subscriptions() {
           subscriptionValues.map((subscription, index) => {
             const { path } = subscription
             // Wildcard results flatten the matched child key into the reported path.
-            const couldBeLiteralKey = subscriptions.some((savedPath) => {
-              if (!savedPath.endsWith(".*")) return false
-              const parent = savedPath.slice(0, -1)
-              return path.startsWith(parent) && path.slice(parent.length).includes(".")
-            })
+            const broadWildcard = wildcardPrefixes.find(
+              (prefix) => path.startsWith(prefix) && path.indexOf(".", prefix.length) !== -1
+            )
+            const wildcardForParent = `${path.slice(0, path.lastIndexOf("."))}.*`
             const ambiguousPrefix =
-              couldBeLiteralKey &&
-              (!subscriptions.includes(path) ||
-                changes.some((change) => change !== subscription && change.path === path))
+              broadWildcard &&
+              (changes.some((change) => change !== subscription && change.path === path) ||
+                (!subscriptions.includes(path) &&
+                  !(
+                    subscriptions.includes(wildcardForParent) &&
+                    hasReportedChild(changes, broadWildcard, path)
+                  )))
             const prefix = ambiguousPrefix ? null : path
             const wrapped = typeof subscription.value === "object"
             const value = wrapped ? { value: subscription.value } : subscription.value
