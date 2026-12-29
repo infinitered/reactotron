@@ -2,6 +2,16 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [4.1.0](https://github.com/infinitered/reactotron/compare/reactotron-app@4.0.0...reactotron-app@4.1.0) (2026-12-29)
+
+### Dependency Updates
+
+* `reactotron-core-ui` updated to version `3.1.0`
+
+### Features
+
+* add server diagnostics dialog to the desktop app ([#1366](https://github.com/infinitered/reactotron/issues/1366)) ([e895506](https://github.com/infinitered/reactotron/commit/e895506dfc0503ec6a45a785056474136cfd4cac)), closes [#1353](https://github.com/infinitered/reactotron/issues/1353)
+
 ## [4.0.0](https://github.com/infinitered/reactotron/compare/reactotron-app@3.11.1...reactotron-app@4.0.0) (2026-12-29)
 
 ### Dependency Updates
