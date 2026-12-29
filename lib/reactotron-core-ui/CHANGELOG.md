@@ -2,6 +2,24 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [3.0.0](https://github.com/infinitered/reactotron/compare/reactotron-core-ui@2.7.0...reactotron-core-ui@3.0.0) (2026-12-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* Remove the storybook export, useReactNative storybook option, and storybookSwitcher wrapper from reactotron-react-native. Remove the Storybook command from reactotron-core-contract. Apps can use Storybook's own entry point independently of Reactotron.
+
+### Features
+
+* **custom-commands:** add placeholder and sensitive options to command args ([#1456](https://github.com/infinitered/reactotron/issues/1456)) [skip ci] ([71aacf8](https://github.com/infinitered/reactotron/commit/71aacf816f80ad19da2f6fd877cec8940e611186))
+* remove Storybook integration ([#1545](https://github.com/infinitered/reactotron/issues/1545)) [skip ci] ([98683df](https://github.com/infinitered/reactotron/commit/98683df490d517c2471d203791f8ffbc440afd93))
+
+
+### Bug Fixes
+
+* **reactotron-core-ui:** prevent duplicate action tooltips ([#1584](https://github.com/infinitered/reactotron/issues/1584)) [skip ci] ([dace6ff](https://github.com/infinitered/reactotron/commit/dace6ff8f74bfc95ad862a6b9244a722173f1faa))
+* **ui:** handle unexpected timeline payloads ([#1618](https://github.com/infinitered/reactotron/issues/1618)) [skip ci] ([92b2541](https://github.com/infinitered/reactotron/commit/92b254181ec856195a1eeb0c216f8aba2b22ae47))
+
 ## [2.7.0](https://github.com/infinitered/reactotron/compare/reactotron-core-ui@2.6.3...reactotron-core-ui@2.7.0) (2026-04-06)
 
 
