@@ -113,7 +113,7 @@ describe("timeline commands with unexpected payloads", () => {
     fireEvent.click(container.querySelector('[data-tip="Copy JSON response to clipboard"]'))
     expect(copy).toHaveBeenLastCalledWith(expected)
     fireEvent.click(container.querySelector('[data-tip="Copy JSON request as cURL"]'))
-    expect(copy).toHaveBeenLastCalledWith(`curl ${request.url}`)
+    expect(copy).toHaveBeenLastCalledWith(`curl '${request.url}'`)
   })
 
   test("preserves a valid API response preview", () => {
