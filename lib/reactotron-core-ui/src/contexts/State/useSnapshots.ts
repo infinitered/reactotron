@@ -53,10 +53,7 @@ function timelineReducer(state: SnapshotState, action: Action) {
 
         if (snapshotIndex === -1) return
 
-        draftState.snapshots = [
-          ...draftState.snapshots.slice(0, snapshotIndex),
-          ...draftState.snapshots.slice(snapshotIndex + 1),
-        ]
+        draftState.snapshots.splice(snapshotIndex, 1)
       })
     case SnapshotActionType.SnapshotRename:
       return produce(state, (draftState) => {

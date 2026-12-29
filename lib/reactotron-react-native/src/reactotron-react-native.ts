@@ -24,8 +24,6 @@ import getReactNativePlatformConstants from "./helpers/getReactNativePlatformCon
 
 const REACTOTRON_ASYNC_CLIENT_ID = "@REACTOTRON/clientId"
 
-let tempClientId: string | null = null
-
 /**
  * Most of the time, host should be 'localhost'.
  * But sometimes, it's not.  So we need to figure out what it is.
@@ -90,18 +88,14 @@ const DEFAULTS: ClientOptions<ReactotronReactNative> = {
       default: "",
     })
 
-    tempClientId = [name, Platform.OS, Platform.Version, additionalInfo, dimensions, screenScale]
+    return [name, Platform.OS, Platform.Version, additionalInfo, dimensions, screenScale]
       .filter(Boolean)
       .join("-")
-
-    return tempClientId
   },
   setClientId: async (clientId: string) => {
     if (reactotron.asyncStorageHandler) {
       return reactotron.asyncStorageHandler.setItem(REACTOTRON_ASYNC_CLIENT_ID, clientId)
     }
-
-    tempClientId = clientId
   },
   proxyHack: true,
 }

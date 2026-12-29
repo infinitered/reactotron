@@ -24,14 +24,11 @@ export function OverlayAlignmentButton(props: OverlayAlignmentButtonProps) {
   const { justifyContent, alignItems, selectedJustifyContent, selectedAlignItems } = props
   const isSelected = justifyContent === selectedJustifyContent && alignItems === selectedAlignItems
 
-  const handleAlignmentChange =
-    (justifyContent: string, alignItems: string) => (event: MouseEvent<HTMLButtonElement>) => {
-      event.stopPropagation()
-      event.preventDefault()
-      props.onClick(justifyContent, alignItems)
-    }
+  const handleAlignmentChange = (event: MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation()
+    event.preventDefault()
+    props.onClick(justifyContent, alignItems)
+  }
 
-  return (
-    <Button selected={isSelected} onClick={handleAlignmentChange(justifyContent, alignItems)} />
-  )
+  return <Button selected={isSelected} onClick={handleAlignmentChange} />
 }

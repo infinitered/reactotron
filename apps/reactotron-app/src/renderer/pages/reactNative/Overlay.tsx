@@ -85,29 +85,16 @@ function Overlay() {
         setURI(uri)
         setOriginalWidth(width)
         setOriginalHeight(height)
-        updateOverlayParams({
-          uri,
-          width,
-          height,
-          opacity: 0.5,
-          marginTop: 0,
-          marginRight: 0,
-          marginBottom: 0,
-          marginLeft: 0,
-          growToWindow: false,
-          justifyContent: "center",
-          alignItems: "center",
-        })
+        applyOverlay(uri, width, height)
       }
     })
   }
 
-  function applyOverlay() {
-    setScale(1)
+  function applyOverlay(uri: string, width: number, height: number) {
     updateOverlayParams({
-      uri: URI,
-      width: originalWidth,
-      height: originalHeight,
+      uri,
+      width,
+      height,
       opacity: 0.5,
       marginTop: 0,
       marginRight: 0,
@@ -215,7 +202,13 @@ function Overlay() {
         </DropZone>
         {uri ? (
           <ReapplyContainer>
-            <OverlayButton onClick={() => applyOverlay()} title={"Reapply Overlay"} />
+            <OverlayButton
+              onClick={() => {
+                setScale(1)
+                applyOverlay(URI, originalWidth, originalHeight)
+              }}
+              title={"Reapply Overlay"}
+            />
           </ReapplyContainer>
         ) : null}
       </>

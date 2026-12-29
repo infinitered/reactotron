@@ -282,6 +282,14 @@ export function mst(opts: MstPluginOptions = {}) {
 
     // --- Reactotron Hooks ---------------------------------
 
+    function getTrackedNode(command: Command) {
+      const name =
+        "mstNodeName" in command && typeof command.mstNodeName === "string"
+          ? command.mstNodeName
+          : "default"
+      return trackedNodes[name]
+    }
+
     /**
      * A backup of state has been requested. Lets serialize the current
      * state and send it up to the app.
@@ -289,12 +297,7 @@ export function mst(opts: MstPluginOptions = {}) {
      * @param command A reactotron command.
      */
     function backup(command: Command<"state.backup.request">) {
-      const trackedNode =
-        trackedNodes[
-          "mstNodeName" in command && typeof command.mstNodeName === "string"
-            ? command.mstNodeName
-            : "default"
-        ]
+      const trackedNode = getTrackedNode(command)
       if (trackedNode && trackedNode.node) {
         const state = getSnapshot<IStateTreeNode>(trackedNode.node)
         reactotron.send("state.backup.response", { state })
@@ -308,12 +311,7 @@ export function mst(opts: MstPluginOptions = {}) {
      * @param command A reactotron command.
      */
     function restore(command: Command<"state.restore.request">) {
-      const trackedNode =
-        trackedNodes[
-          "mstNodeName" in command && typeof command.mstNodeName === "string"
-            ? command.mstNodeName
-            : "default"
-        ]
+      const trackedNode = getTrackedNode(command)
       const state = command && command.payload && command.payload.state
       if (trackedNode && trackedNode.node) {
         const { node } = trackedNode
@@ -331,12 +329,7 @@ export function mst(opts: MstPluginOptions = {}) {
      * @param command A reactotron command.
      */
     function dispatchAction(command: Command<"state.action.dispatch">) {
-      const trackedNode =
-        trackedNodes[
-          "mstNodeName" in command && typeof command.mstNodeName === "string"
-            ? command.mstNodeName
-            : "default"
-        ]
+      const trackedNode = getTrackedNode(command)
       const action = command && command.payload && command.payload.action
       const isValidAction = isSerializedActionCall(action) || isSerializedActionCallArray(action)
       if (trackedNode && trackedNode.node && action && isValidAction) {
@@ -356,17 +349,10 @@ export function mst(opts: MstPluginOptions = {}) {
      * @param command The command received from the reactotron app.
      */
     function subscribe(command: Command<"state.values.subscribe">) {
-      const trackedNode =
-        trackedNodes[
-          "mstNodeName" in command && typeof command.mstNodeName === "string"
-            ? command.mstNodeName
-            : "default"
-        ]
+      const trackedNode = getTrackedNode(command)
       const paths: string[] = (command && command.payload && command.payload.paths) || []
 
-      if (paths) {
-        subscriptions = uniq(flatten(paths))
-      }
+      subscriptions = uniq(flatten(paths))
 
       if (trackedNode && trackedNode.node) {
         const state =
@@ -381,12 +367,7 @@ export function mst(opts: MstPluginOptions = {}) {
      * @param command The command received from the reactotron app.
      */
     function requestKeys(command: Command<"state.keys.request">) {
-      const trackedNode =
-        trackedNodes[
-          "mstNodeName" in command && typeof command.mstNodeName === "string"
-            ? command.mstNodeName
-            : "default"
-        ]
+      const trackedNode = getTrackedNode(command)
       const atPath = command?.payload?.path
       if (trackedNode && trackedNode.node) {
         const state = getSnapshot<IStateTreeNode>(trackedNode.node)
@@ -408,12 +389,7 @@ export function mst(opts: MstPluginOptions = {}) {
      * @param command The command received from the reactotron app.
      */
     function requestValues(command: Command<"state.values.request">) {
-      const trackedNode =
-        trackedNodes[
-          "mstNodeName" in command && typeof command.mstNodeName === "string"
-            ? command.mstNodeName
-            : "default"
-        ]
+      const trackedNode = getTrackedNode(command)
       const atPath = command?.payload?.path
       if (trackedNode && trackedNode.node) {
         const state = getSnapshot<IStateTreeNode>(trackedNode.node)

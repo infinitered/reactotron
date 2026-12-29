@@ -29,6 +29,30 @@ interface RepoProps {
   speed: number
 }
 
+interface RepoPickerProps {
+  reactotronRepo: string
+  onSelect: (repo: string) => void
+}
+
+export function RepoPicker({ reactotronRepo, onSelect }: RepoPickerProps) {
+  return (
+    <View style={$buttons}>
+      <Button
+        textStyle={$darkText}
+        tx="repos.reactotron"
+        onPress={() => onSelect(reactotronRepo)}
+      />
+      <Button textStyle={$darkText} tx="repos.redux" onPress={() => onSelect("reactjs/redux")} />
+      <Button textStyle={$darkText} tx="repos.mobx" onPress={() => onSelect("mobxjs/mobx")} />
+      <Button
+        textStyle={$darkText}
+        tx="repos.reactNative"
+        onPress={() => onSelect("facebook/react-native")}
+      />
+    </View>
+  )
+}
+
 const ROTATION = { inputRange: [0, 1], outputRange: ["0deg", "360deg"] }
 
 class Repo extends Component<RepoProps> {
@@ -155,6 +179,12 @@ class Repo extends Component<RepoProps> {
   }
 }
 
+const $buttons: ViewStyle = {
+  flexDirection: "row",
+  flexWrap: "wrap",
+  marginBottom: 20,
+  justifyContent: "center",
+}
 const $avatar: ImageStyle = {
   borderColor: colors.white,
   borderRadius: 40,

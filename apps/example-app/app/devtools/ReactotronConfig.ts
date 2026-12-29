@@ -6,7 +6,7 @@
 import { Platform, TurboModuleRegistry } from "react-native"
 
 import AsyncStorage from "@react-native-async-storage/async-storage"
-import { ArgType } from "reactotron-core-client"
+import { ArgType, type CustomCommandArg } from "reactotron-core-client"
 import { mst } from "reactotron-mst"
 import apisaucePlugin from "reactotron-apisauce"
 import { reactotronRedux } from "reactotron-redux"
@@ -172,6 +172,16 @@ reactotron.onCustomCommand<[{ name: "key"; type: ArgType.String }]>({
     } else {
       Reactotron.log("Missing key")
     }
+  },
+})
+
+reactotron.onCustomCommand<[CustomCommandArg & { name: "token"; type: ArgType.String }]>({
+  command: "setApiToken",
+  title: "Set API Token",
+  description: "Accepts a token without showing it on screen",
+  args: [{ name: "token", type: ArgType.String, placeholder: "Paste a token", sensitive: true }],
+  handler: (args) => {
+    Reactotron.log(args?.token ? "Received an API token" : "No API token provided")
   },
 })
 

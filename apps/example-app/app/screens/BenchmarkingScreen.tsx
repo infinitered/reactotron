@@ -3,6 +3,7 @@ import { ScrollView, TextStyle, View, ViewStyle } from "react-native"
 import { Button, Text } from "app/components"
 import { AppStackScreenProps } from "app/navigators"
 import { colors, spacing } from "app/theme"
+import { delay } from "app/utils/delay"
 import { useSafeAreaInsetsStyle } from "app/utils/useSafeAreaInsetsStyle"
 
 interface BenchmarkingScreenProps extends AppStackScreenProps<"Benchmarking"> {}
@@ -17,7 +18,6 @@ export const BenchmarkingScreen: React.FC<BenchmarkingScreenProps> = function Be
       const benchy = console.tron.benchmark(
         `welcome to ${multiplier >= 10 ? "slow" : "fast"} town, population YOU!`
       )
-      const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(() => resolve(), ms))
       await delay(100 * multiplier)
       benchy.step("time to do something")
       await delay(50 * multiplier)

@@ -55,71 +55,65 @@ function getFunctionName(fn: any): string {
  */
 function serialize(source: any, proxyHack = false) {
   const stack = [] as any[]
-  const keys = [] as string[]
 
   /**
    * Replace this object node with something potentially custom.
    *
-   * @param {*} key - The key currently visited.
+   * @param {*} _key - The key currently visited.
    * @param {*} value - The value to replace.
    */
-  function serializer(replacer) {
-    return function (this: any, key: string, value: any) {
-      // slam dunks
-      if (value === true) return true
+  return JSON.stringify(source, function (this: any, _key: string, value: any) {
+    // slam dunks
+    if (value === true) return true
 
-      // weird stuff
-      // if (Object.is(value, NaN)) return NAN // OK, apparently this is hard... leaving out for now
-      if (value === Infinity) return INFINITY
-      if (value === -Infinity) return NEGATIVE_INFINITY
-      if (value === 0) return ZERO
+    // weird stuff
+    // if (Object.is(value, NaN)) return NAN // OK, apparently this is hard... leaving out for now
+    if (value === Infinity) return INFINITY
+    if (value === -Infinity) return NEGATIVE_INFINITY
+    if (value === 0) return ZERO
 
-      // classic javascript
-      if (value === undefined) return UNDEFINED
-      if (value === null) return NULL
-      if (value === false) return FALSE
+    // classic javascript
+    if (value === undefined) return UNDEFINED
+    if (value === null) return NULL
+    if (value === false) return FALSE
 
-      // head shakers
-      if (value === -0) return ZERO // eslint-disable-line
-      if (value === "") return EMPTY_STRING
+    // head shakers
+    if (value === "") return EMPTY_STRING
 
-      if (proxyHack && typeof value === "object" && value.nativeEvent) {
-        return value.nativeEvent
-      }
-
-      // known types that have easy resolving
-      switch (typeof value) {
-        case "string":
-          return value
-        case "number":
-          return value
-        case "bigint":
-          return value.toString()
-        case "function":
-          return getFunctionName(value)
-      }
-
-      // Tough things to crack
-      // If we have an iterator but are not an array (because arrays are easily seralizeable already)...
-      if (value[Symbol.iterator] && !Array.isArray(value)) {
-        // Convert to an array!
-        return [...value]
-      }
-
-      if (stack.length > 0) {
-        // check for prior existance
-        const thisPos = stack.indexOf(this)
-        ~thisPos ? stack.splice(thisPos + 1) : stack.push(this)
-        ~thisPos ? keys.splice(thisPos, Infinity, key) : keys.push(key)
-        if (~stack.indexOf(value)) value = CIRCULAR
-      } else {
-        stack.push(value)
-      }
-
-      return replacer == null ? value : replacer.call(this, key, value)
+    if (proxyHack && typeof value === "object" && value.nativeEvent) {
+      return value.nativeEvent
     }
-  }
-  return JSON.stringify(source, serializer(null))
+
+    // known types that have easy resolving
+    switch (typeof value) {
+      case "string":
+      case "number":
+        return value
+      case "bigint":
+        return value.toString()
+      case "function":
+        return getFunctionName(value)
+    }
+
+    // Tough things to crack
+    // If we have an iterator but are not an array (because arrays are easily seralizeable already)...
+    if (value[Symbol.iterator] && !Array.isArray(value)) {
+      // Convert to an array!
+      return [...value]
+    }
+
+    if (stack.length > 0) {
+      // check for prior existance
+      const thisPos = stack.indexOf(this)
+      if (thisPos === -1) stack.push(this)
+      else stack.splice(thisPos + 1)
+      if (stack.indexOf(value) !== -1) value = CIRCULAR
+    } else {
+      stack.push(value)
+    }
+
+    return value
+  })
 }
 
 export default serialize

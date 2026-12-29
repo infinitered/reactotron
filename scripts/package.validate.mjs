@@ -19,17 +19,17 @@ const allLibPaths = workspaceList
   // filter out workspaces without /lib/ in the path
   .filter((workspacePath) => workspacePath.includes("/lib/"))
 
-const { workspacePaths, privatePaths } = allLibPaths.reduce(
+const { workspaces, privatePaths } = allLibPaths.reduce(
   (acc, workspacePath) => {
     const pkg = JSON.parse(fs.readFileSync(path.join(workspacePath, "package.json"), "utf-8"))
     if (pkg.private) {
       acc.privatePaths.push(workspacePath)
     } else {
-      acc.workspacePaths.push(workspacePath)
+      acc.workspaces.push({ workspacePath, packageJson: pkg })
     }
     return acc
   },
-  { workspacePaths: [], privatePaths: [] }
+  { workspaces: [], privatePaths: [] }
 )
 
 if (privatePaths.length > 0) {
@@ -38,43 +38,24 @@ if (privatePaths.length > 0) {
   console.log("")
 }
 
-console.log(`Found ${workspacePaths.length} library workspaces`)
+console.log(`Found ${workspaces.length} library workspaces`)
 console.log("")
 // #endregion
 
 // Track results for all packages
 const validationResults = []
 
-for (const workspacePath of workspacePaths) {
+for (const { workspacePath, packageJson } of workspaces) {
   const workspaceName = path.basename(workspacePath)
   const errors = []
 
   console.log(`🔍 Validating "${workspaceName}"...`)
 
-  // #region Parse package.json
-  const packageJsonPath = path.join(workspacePath, "package.json")
-
-  let packageJson
-  try {
-    const packageJsonFile = fs.readFileSync(packageJsonPath, "utf-8")
-    if (!packageJsonFile || typeof packageJsonFile !== "string") {
-      errors.push(`Failed to read ${packageJsonPath}`)
-    } else {
-      packageJson = JSON.parse(packageJsonFile)
-      if (!packageJson || typeof packageJson !== "object" || Array.isArray(packageJson)) {
-        errors.push(`Failed to parse ${packageJsonPath}`)
-      }
-    }
-  } catch (error) {
-    errors.push(`Failed to read or parse ${packageJsonPath}: ${error.message}`)
-  }
-
-  // Skip validation if we can't parse the package.json
-  if (errors.length > 0 || !packageJson) {
+  if (!packageJson || typeof packageJson !== "object" || Array.isArray(packageJson)) {
+    errors.push(`Failed to parse ${path.join(workspacePath, "package.json")}`)
     validationResults.push({ workspaceName, workspacePath, passed: false, errors })
     continue
   }
-  // #endregion
 
   // #region Validate package.json
 

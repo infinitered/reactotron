@@ -229,7 +229,6 @@ function useFileSource(stack: LogPayload, readFile: (path: string) => Promise<st
     if (!stack) return
     if (stack.level !== "error") return
     if (!stack.stack) return
-    if (!stack.stack) return
     if (stack.stack.length === 0) return
     if (typeof stack.stack[0] === "string") return
 
@@ -246,13 +245,14 @@ function useFileSource(stack: LogPayload, readFile: (path: string) => Promise<st
         if (!source || typeof source !== "string") return
 
         try {
-          let lines
-          let lineCounter = 0
-
-          const contents = source.split(/\n/g)
-
-          const sourceLines = contents.map((line) => {
-            lineCounter = lineCounter + 1
+          const contents = source.replace(/\n$/, "").split(/\n/g)
+          const showWholeFile = contents.length < SOURCE_LINES_UP + SOURCE_LINES_DOWN
+          const low = showWholeFile ? 0 : Math.max(0, Math.floor(lineNumber - SOURCE_LINES_UP - 1))
+          const high = showWholeFile
+            ? contents.length
+            : Math.min(contents.length, lineNumber + SOURCE_LINES_DOWN)
+          const lines = contents.slice(low, high).map((line, index) => {
+            const lineCounter = low + index + 1
 
             // Normalize indentation
             const normalizedLine = line.replace(/\t/g, "  ")
@@ -263,16 +263,6 @@ function useFileSource(stack: LogPayload, readFile: (path: string) => Promise<st
               source: normalizedLine,
             }
           })
-
-          const showWholeFile = contents.length < SOURCE_LINES_UP + SOURCE_LINES_DOWN
-
-          if (showWholeFile) {
-            lines = sourceLines
-          } else {
-            const low = Math.max(0, lineNumber - SOURCE_LINES_UP - 1)
-            const high = Math.min(contents.length - 1, lineNumber + SOURCE_LINES_DOWN)
-            lines = sourceLines.slice(low, high)
-          }
 
           setSourceCode({
             lines,

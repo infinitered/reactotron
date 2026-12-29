@@ -15,18 +15,9 @@ const ReactNativeContext = React.createContext<Context>({
 })
 
 const Provider: FunctionComponent<any> = ({ children }) => {
-  const { overlayParams, updateOverlayParams } = useOverlay()
+  const value = useOverlay()
 
-  return (
-    <ReactNativeContext.Provider
-      value={{
-        overlayParams,
-        updateOverlayParams,
-      }}
-    >
-      {children}
-    </ReactNativeContext.Provider>
-  )
+  return <ReactNativeContext.Provider value={value}>{children}</ReactNativeContext.Provider>
 }
 
 export default ReactNativeContext

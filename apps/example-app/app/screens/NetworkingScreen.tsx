@@ -5,6 +5,17 @@ import { AppStackScreenProps } from "app/navigators"
 import { colors, spacing } from "app/theme"
 import { useSafeAreaInsetsStyle } from "app/utils/useSafeAreaInsetsStyle"
 
+const QUERY_URL = "https://jsonplaceholder.typicode.com/todos/1?greeting=hello+world%21"
+// Truncated UTF-8 survives URL normalization but makes `decodeURIComponent` throw.
+const MALFORMED_QUERY_URL = "https://jsonplaceholder.typicode.com/todos/1?broken=%E0%A4"
+
+// `fetch` is expo/fetch here and bypasses XHR, so each transport needs its own trigger.
+const sendXhr = (url: string) => {
+  const xhr = new XMLHttpRequest()
+  xhr.open("GET", url)
+  xhr.send()
+}
+
 interface NetworkingScreenProps extends AppStackScreenProps<"Networking"> {}
 
 export const NetworkingScreen: React.FC<NetworkingScreenProps> = function NetworkingScreen() {
@@ -39,6 +50,14 @@ export const NetworkingScreen: React.FC<NetworkingScreenProps> = function Networ
             }
           }}
         />
+        {[
+          { text: "fetch with query params", onPress: () => fetch(QUERY_URL) },
+          { text: "XHR with query params", onPress: () => sendXhr(QUERY_URL) },
+          { text: "fetch with malformed query", onPress: () => fetch(MALFORMED_QUERY_URL) },
+          { text: "XHR with malformed query", onPress: () => sendXhr(MALFORMED_QUERY_URL) },
+        ].map(({ text, onPress }) => (
+          <Button key={text} text={text} textStyle={$darkText} style={$button} onPress={onPress} />
+        ))}
       </View>
     </ScrollView>
   )

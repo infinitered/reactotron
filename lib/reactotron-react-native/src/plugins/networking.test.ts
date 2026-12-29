@@ -95,6 +95,18 @@ describe("networking plugin (expo/fetch path)", () => {
     expect(tronRequest.params).toEqual({ q: "%E0%A4%A", ok: "1" })
   })
 
+  it("does not throw on undecodable query params from XHR", () => {
+    const setResponseCallback = jest.spyOn(XHRInterceptor, "setResponseCallback")
+    connect(makeResponse(200, {}))
+    const onResponse = setResponseCallback.mock.calls[0][0] as (...args: unknown[]) => void
+    setResponseCallback.mockRestore()
+
+    onResponse(200, 0, "{}", "https://example.com/x?q=%E0%A4&ok=1", "text", {})
+
+    expect(reactotron.apiResponse).toHaveBeenCalledTimes(1)
+    expect(reactotron.apiResponse.mock.calls[0][0].params).toEqual({ q: "%E0%A4", ok: "1" })
+  })
+
   it("reports ~~~ unreadable ~~~ when clone() throws", async () => {
     connect(makeResponse(200, { "content-type": "application/json" }, "", true))
 

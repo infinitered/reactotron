@@ -1,6 +1,8 @@
 import React from "react"
 import styled from "styled-components"
 
+import { Row, Title } from "./Shared"
+
 const Button = styled.button.attrs<{ selected: boolean }>((props) => ({
   selected: props.selected ? props.selected : false,
 }))`
@@ -27,5 +29,41 @@ export function OverlayButton(props: OverlayButtonProps) {
     <Button selected={selected} onClick={onClick}>
       {title}
     </Button>
+  )
+}
+
+interface OverlayChoicesProps<T extends string | number> {
+  title: string
+  value?: T
+  choices: [string, T][]
+  onChange: (value: T) => void
+}
+
+export function OverlayChoices<T extends string | number>({
+  title,
+  value,
+  choices,
+  onChange,
+}: OverlayChoicesProps<T>) {
+  return (
+    <div>
+      <Title>{title}</Title>
+      <div>
+        <Row>
+          {choices.map(([label, choice]) => (
+            <OverlayButton
+              key={label}
+              title={label}
+              selected={value === choice}
+              onClick={(event) => {
+                event.stopPropagation()
+                event.preventDefault()
+                onChange(choice)
+              }}
+            />
+          ))}
+        </Row>
+      </div>
+    </div>
   )
 }

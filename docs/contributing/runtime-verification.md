@@ -108,6 +108,16 @@ xcrun simctl io booted screenshot phase-a.png
 
 plus an accessibility-based driver (e.g. idb, or an iOS-simulator MCP server) to tap by `testID`. On Android, `yarn adb` in the example app reverses the ports Reactotron needs.
 
+## Using the example app
+
+For checks that don't depend on a specific environment, `apps/example-app` consumes the libraries through the workspace, so you can skip the tarballs. After you edit a library, rebuild it (`yarn workspace <name> build`) and relaunch the app.
+
+- Run `yarn expo start` in `apps/example-app`, then `yarn expo run:ios --no-bundler` to build and install.
+- The **Networking** screen sends `fetch` and `XMLHttpRequest` calls with decodable and undecodable query strings. Both transports must report every request, and neither may throw in the app.
+- The app registers both the Redux and MST plugins. One **Add Snapshot** or state subscription gets a reply from each store, so expect two snapshots.
+- To set the value of a desktop input over CDP, call the native `HTMLInputElement` value setter and then dispatch an `input` event. Assigning `input.value` does not update React state.
+- Metro shares its cache between checkouts, so a warning can name a file in another worktree. Start Metro with `--clear` if you need to rule out stale code.
+
 ## Why bother: what this catches that tests don't
 
 A fix's unit tests can all pass while the fix silently does nothing in the very scenario its issue describes — for example, when a runtime environment wraps or replaces a global that the fix keys its detection on. That class of bug — correct mechanism, wrong environment assumption — is only visible with the full stack running.

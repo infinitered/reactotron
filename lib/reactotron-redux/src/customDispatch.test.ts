@@ -1,15 +1,20 @@
 import createCustomDispatch from "./customDispatch"
 import { DEFAULT_REPLACER_TYPE } from "./reducer"
 
+function setup() {
+  const mockReactotron = {
+    startTimer: () => jest.fn().mockReturnValue(1000),
+    reportReduxAction: jest.fn(),
+  }
+  const mockStore = {
+    dispatch: jest.fn(),
+  }
+  return { mockReactotron, mockStore }
+}
+
 describe("customDispatch", () => {
   it("should send an action to reactotron", () => {
-    const mockReactotron = {
-      startTimer: () => jest.fn().mockReturnValue(1000),
-      reportReduxAction: jest.fn(),
-    }
-    const mockStore = {
-      dispatch: jest.fn(),
-    }
+    const { mockReactotron, mockStore } = setup()
     const action = {
       type: "Any Type",
       payload: { allTheSecrets: true },
@@ -26,13 +31,7 @@ describe("customDispatch", () => {
   it.todo("should handle 'PERFORM_ACTION' actions correctly")
 
   it("should respect the exclude list and not send an item off of it if it is a string", () => {
-    const mockReactotron = {
-      startTimer: () => jest.fn().mockReturnValue(1000),
-      reportReduxAction: jest.fn(),
-    }
-    const mockStore = {
-      dispatch: jest.fn(),
-    }
+    const { mockReactotron, mockStore } = setup()
     const action = {
       type: "IGNORE_ME",
       payload: { allTheSecrets: true },
@@ -50,13 +49,7 @@ describe("customDispatch", () => {
   })
 
   it("should respect the exclude list and not send an item off of it if it is a function", () => {
-    const mockReactotron = {
-      startTimer: () => jest.fn().mockReturnValue(1000),
-      reportReduxAction: jest.fn(),
-    }
-    const mockStore = {
-      dispatch: jest.fn(),
-    }
+    const { mockReactotron, mockStore } = setup()
     const action = {
       type: "IGNORE_ME",
       payload: { allTheSecrets: true },
@@ -74,13 +67,7 @@ describe("customDispatch", () => {
   })
 
   it("should respect the exclude list and send an item off of it if it is a function", () => {
-    const mockReactotron = {
-      startTimer: () => jest.fn().mockReturnValue(1000),
-      reportReduxAction: jest.fn(),
-    }
-    const mockStore = {
-      dispatch: jest.fn(),
-    }
+    const { mockReactotron, mockStore } = setup()
     const action = {
       type: "DONT_IGNORE_ME",
       payload: { allTheSecrets: true },
@@ -98,13 +85,7 @@ describe("customDispatch", () => {
   })
 
   it("should respect the exclude list and not send an item off of it if it is a regex", () => {
-    const mockReactotron = {
-      startTimer: () => jest.fn().mockReturnValue(1000),
-      reportReduxAction: jest.fn(),
-    }
-    const mockStore = {
-      dispatch: jest.fn(),
-    }
+    const { mockReactotron, mockStore } = setup()
     const action = {
       type: "IGNORE_ME",
       payload: { allTheSecrets: true },
@@ -122,13 +103,7 @@ describe("customDispatch", () => {
   })
 
   it("should respect the exclude list and send an item off of it if it is a regex", () => {
-    const mockReactotron = {
-      startTimer: () => jest.fn().mockReturnValue(1000),
-      reportReduxAction: jest.fn(),
-    }
-    const mockStore = {
-      dispatch: jest.fn(),
-    }
+    const { mockReactotron, mockStore } = setup()
     const action = {
       type: "1234",
       payload: { allTheSecrets: true },
@@ -146,13 +121,7 @@ describe("customDispatch", () => {
   })
 
   it("should respect the exclude list and should still send items not on the list", () => {
-    const mockReactotron = {
-      startTimer: () => jest.fn().mockReturnValue(1000),
-      reportReduxAction: jest.fn(),
-    }
-    const mockStore = {
-      dispatch: jest.fn(),
-    }
+    const { mockReactotron, mockStore } = setup()
     const action = {
       type: "DONT_IGNORE_ME",
       payload: { allTheSecrets: true },
@@ -170,13 +139,7 @@ describe("customDispatch", () => {
   })
 
   it("should exclude the restoreActionType by default", () => {
-    const mockReactotron = {
-      startTimer: () => jest.fn().mockReturnValue(1000),
-      reportReduxAction: jest.fn(),
-    }
-    const mockStore = {
-      dispatch: jest.fn(),
-    }
+    const { mockReactotron, mockStore } = setup()
     const action = {
       type: DEFAULT_REPLACER_TYPE,
       payload: { allTheSecrets: true },
@@ -193,13 +156,7 @@ describe("customDispatch", () => {
   })
 
   it("should call isActionImportant and mark the action as important if it returns true", () => {
-    const mockReactotron = {
-      startTimer: () => jest.fn().mockReturnValue(1000),
-      reportReduxAction: jest.fn(),
-    }
-    const mockStore = {
-      dispatch: jest.fn(),
-    }
+    const { mockReactotron, mockStore } = setup()
     const action = {
       type: "MAKE_ME_IMPORTANT",
       payload: { allTheSecrets: true },
@@ -217,13 +174,7 @@ describe("customDispatch", () => {
   })
 
   it("should call isActionImportant and mark the action as important if it returns false", () => {
-    const mockReactotron = {
-      startTimer: () => jest.fn().mockReturnValue(1000),
-      reportReduxAction: jest.fn(),
-    }
-    const mockStore = {
-      dispatch: jest.fn(),
-    }
+    const { mockReactotron, mockStore } = setup()
     const action = {
       type: "MAKE_ME_NOT_MPORTANT",
       payload: { allTheSecrets: true },
