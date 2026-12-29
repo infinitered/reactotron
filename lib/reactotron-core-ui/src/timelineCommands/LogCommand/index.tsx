@@ -245,12 +245,12 @@ function useFileSource(stack: LogPayload, readFile: (path: string) => Promise<st
         if (!source || typeof source !== "string") return
 
         try {
-          const contents = source.split(/\n/g)
+          const contents = source.replace(/\n$/, "").split(/\n/g)
           const showWholeFile = contents.length < SOURCE_LINES_UP + SOURCE_LINES_DOWN
           const low = showWholeFile ? 0 : Math.max(0, Math.floor(lineNumber - SOURCE_LINES_UP - 1))
           const high = showWholeFile
             ? contents.length
-            : Math.min(contents.length - 1, lineNumber + SOURCE_LINES_DOWN)
+            : Math.min(contents.length, lineNumber + SOURCE_LINES_DOWN)
           const lines = contents.slice(low, high).map((line, index) => {
             const lineCounter = low + index + 1
 
