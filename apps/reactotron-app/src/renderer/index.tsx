@@ -1,4 +1,3 @@
-import "v8-compile-cache"
 import React from "react"
 import { createRoot } from "react-dom/client"
 import { ReactotronAppProvider } from "reactotron-core-ui"
@@ -13,8 +12,3 @@ root.render(
     <App />
   </ReactotronAppProvider>
 )
-
-// accept it like it's hot
-if ((module as any).hot) {
-  ;(module as any).hot.accept()
-}

@@ -1,31 +1,62 @@
-const path = require("path")
+const path = require("node:path")
+const webpack = require("webpack")
+const HtmlWebpackPlugin = require("html-webpack-plugin")
 
-// webpack 4 has an issue on Node 17+ where openssl throws
-// an error when trying to call crypto.createHash('md5').
-// In order to fix this, we are providing a custom hash function.
-// See: https://stackoverflow.com/a/69476335
-
-// This config along with patch-package removes all the references to md5 in our node_modules webpack.
-// This solution is brittle because it's dependent on the webpack version, but will be fixed after upgrading to webpack 5.
-
-// If this breaks again, you search webpack in node_modules for `createHash\(('|")md4('|")\)`,
-// replace it with `createHash("sha256")`, then run patch-package again.
-
-module.exports = function (config) {
-  return {
-    ...config,
-    output: {
-      ...config.output,
-      hashFunction: "sha256",
-    },
+module.exports = (_, { mode }) => {
+  const shared = {
+    mode,
+    context: __dirname,
+    devtool: "source-map",
     resolve: {
-      ...config.resolve,
+      extensions: [".ts", ".tsx", ".js", ".json"],
       alias: {
-        ...config.resolve?.alias,
         react: path.dirname(require.resolve("react/package.json")),
         "react-dom": path.dirname(require.resolve("react-dom/package.json")),
         "styled-components": path.dirname(require.resolve("styled-components/package.json")),
       },
     },
+    node: { __dirname: false, __filename: false },
   }
+  const typescript = {
+    test: /\.tsx?$/,
+    exclude: /node_modules/,
+    use: {
+      loader: "babel-loader",
+      options: { presets: ["@babel/preset-react", "@babel/preset-typescript"] },
+    },
+  }
+
+  return [
+    {
+      ...shared,
+      name: "main",
+      target: "electron45-main",
+      entry: "./src/main/index.ts",
+      output: { path: path.join(__dirname, "dist/main"), filename: "main.js", clean: true },
+      module: { rules: [typescript] },
+    },
+    {
+      ...shared,
+      name: "renderer",
+      target: "electron45-renderer",
+      entry: "./src/renderer/index.tsx",
+      output: { path: path.join(__dirname, "dist/renderer"), filename: "renderer.js", clean: true },
+      module: {
+        rules: [
+          typescript,
+          {
+            test: /\.m?js$/,
+            include: path.dirname(require.resolve("reactotron-core-ui/package.json")),
+            resolve: { fullySpecified: false },
+          },
+          { test: /\.css$/, use: ["style-loader", "css-loader"] },
+          { test: /\.png$/, type: "asset/resource" },
+        ],
+      },
+      plugins: [
+        new HtmlWebpackPlugin({ title: "Reactotron", template: "src/renderer/index.html" }),
+        new webpack.IgnorePlugin({ resourceRegExp: /^(bufferutil|utf-8-validate)$/ }),
+      ],
+    },
+  ]
 }

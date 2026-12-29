@@ -1,1 +1,1 @@
-export const reactotronLogo: string = require("./Reactotron-128.png").default
+export const reactotronLogo: string = require("./Reactotron-128.png")

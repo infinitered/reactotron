@@ -1,6 +1,5 @@
 import { app, BrowserWindow } from "electron"
 import path from "path"
-import { format as formatUrl } from "url"
 import log from "electron-log"
 import { autoUpdater } from "electron-updater"
 import windowStateKeeper from "electron-window-state"
@@ -58,17 +57,7 @@ function createMainWindow() {
 
   mainWindowState.manage(window)
 
-  if (isDevelopment) {
-    window.loadURL(`http://localhost:${process.env.ELECTRON_WEBPACK_WDS_PORT}`)
-  } else {
-    window.loadURL(
-      formatUrl({
-        pathname: path.join(__dirname, "index.html"),
-        protocol: "file",
-        slashes: true,
-      })
-    )
-  }
+  window.loadFile(path.join(__dirname, "../renderer/index.html"))
 
   window.on("closed", () => {
     mainWindow = null

@@ -32,7 +32,11 @@ if (isCi) {
 // #endregion
 
 /** @type {Record<typeof BUILD_TARGET, string>} @see https://electron.build/cli.html */
-const targetFlags = { macos: "--macos --arm64 --x64", windows: "--windows", linux: "--linux" }
+const targetFlags = {
+  macos: "--macos --arm64 --x64",
+  windows: "--windows --x64",
+  linux: "--linux --x64",
+}
 let flags = `${targetFlags[BUILD_TARGET]} --publish never`
 
 if (skipSigning) {

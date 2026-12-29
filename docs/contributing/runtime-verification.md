@@ -36,12 +36,12 @@ yarn workspace reactotron-react-native pack --out /tmp/tarballs/reactotron-react
 
 Quit any other Reactotron first, including an installed release. It holds port 9090, so your test app would report to it instead of your build.
 
-The dev server (`yarn start`) is fine for manual testing, but for scripted verification run the built app directly with remote debugging enabled. One gotcha: `electron-webpack` writes the renderer to `dist/renderer/`, while `dist/main/main.js` loads `index.html` from its own directory — copy the renderer assets next to it first:
+Use `yarn start` for local development with rebuilds. For scripted verification, launch the built app with remote debugging enabled:
 
-```bash
+```sh
 cd apps/reactotron-app
-cp -R dist/renderer/ dist/main/
-../../node_modules/.bin/electron dist/main/main.js --remote-debugging-port=9315
+yarn build
+../../node_modules/.bin/electron . --remote-debugging-port=9315
 ```
 
 Now the timeline can be read (and clicked) from short Node scripts over raw CDP — no extra dependencies beyond Node 22+ (built-in `WebSocket` and `fetch`):
