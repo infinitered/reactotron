@@ -40,6 +40,16 @@ module.exports = (_, { mode }) => {
       name: "renderer",
       target: "electron45-renderer",
       entry: "./src/renderer/index.tsx",
+      resolve: {
+        ...shared.resolve,
+        alias: {
+          ...shared.resolve.alias,
+          // Use the server's Node implementation in the Node-enabled renderer.
+          ws$: require.resolve("ws", {
+            paths: [path.dirname(require.resolve("reactotron-core-server/package.json"))],
+          }),
+        },
+      },
       output: { path: path.join(__dirname, "dist/renderer"), filename: "renderer.js", clean: true },
       module: {
         rules: [

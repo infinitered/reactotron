@@ -227,6 +227,9 @@ jobs:
           name: Tests
           command: yarn ci:test
       - run:
+          name: Rehearse release generation
+          command: yarn test:release
+      - run:
           name: Typecheck
           command: yarn typecheck
       - persist_to_workspace:
@@ -265,14 +268,8 @@ jobs:
             git config --global user.name "Infinite Red"
             git remote set-url origin https://$GITHUB_TOKEN@github.com/$CIRCLE_PROJECT_USERNAME/$CIRCLE_PROJECT_REPONAME.git
       - run:
-          name: Create git tags and commits for releases
-          command: yarn release:tags
-      - run:
-          name: Push new commits to release branch
-          command: git push origin $CIRCLE_BRANCH
-      - run:
-          name: Publish new tags from commits created on release branch
-          command: yarn release:tags:push
+          name: Create release commit and push tags
+          command: yarn release:tags --push
 
   release_package:
     <<: *defaults

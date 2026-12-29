@@ -20,8 +20,7 @@ import validate from "./validation"
 import { repair } from "./repair-serialization"
 import { readFileSync } from "fs"
 
-type Mitt = typeof import("mitt").default // I'm so sorry, Jest made me do this :'(
-const mitt: Mitt = require("mitt")
+import mitt from "mitt"
 
 /**
  * The default server options.

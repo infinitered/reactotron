@@ -2,81 +2,21 @@
 
 > Note: this is a document primarily intended for maintainers at Infinite Red.
 
-## High Level Overview
+## Versioning and release branches
 
-### Git Tags
+CircleCI runs `yarn release:tags --push` on `master`, `beta`, and `alpha`. Use `yarn release:tags:local` to preview a stable release from the current commit. Pass `--branch beta` or `--branch alpha` to preview a prerelease.
 
-Git tags are used to mark a commit for a release. The format of the git tag is `<workspace>@<version>` (e.g. `reactotron-app@3.0.0`).
+The release command uses Nx affected to select workspaces from the triggering commit and its first parent. It determines each candidate's bump from commits that touch its directory since its latest reachable `<workspace>@<version>` tag. `feat` bumps the minor version, breaking changes bump the major version, and other commits bump the patch version. `docs` and `release` commits skip version bumps.
 
-A release commit and a git tag is created for every affected workspace on a release branch: `master`, `beta`, or `alpha`.
+The desktop app also gets a patch bump when commits since its last release only change libraries listed in its workspace dependencies. This includes the private `reactotron-mcp` workspace. The example app and private workspace do not receive release tags.
 
-Versions for a workspace are determined by the version in the workspace `package.json.`
+Nx Release updates manifests and project changelogs, then creates one release commit with a tag for each released workspace. Keep workspace dependency ranges as `workspace:*`. CircleCI pushes the commit before pushing each tag individually. Rerun a failed tag job for the same triggering commit to publish any missing tags.
 
-```json
-{
-  "name": "reactotron-app",
-  "version": "3.0.0"
-}
-```
+## Publishing artifacts
 
-Would correspond to a git tag `reactotron-app@3.0.0`.
+Each published tag triggers CircleCI to build and publish the corresponding artifacts. Library tags publish to npm under `latest`, `beta`, or `alpha`. Desktop tags publish installers to GitHub Releases.
 
-### Release Branches
-
-In CI, on every commit to a release branch, a task is run to determine what changed between the current commit and the last commit. If a workspace has changed, then a new release commit and tag will be added to the release branch.
-
-So if 3 workspaces change, then 3 release commits are added to the release branch and 3 git tags are created.
-
-### Releasing Artifacts
-
-When a new git tag is published, CI will build and publish the workspace artifacts for that tag.
-
-As of writing this, we have two workspaces: `apps` and `lib`.
-
-Artifacts from `lib` workspaces are published to npm.
-
-Artifacts from `app` workspaces are published to GitHub releases.
-
-## How Releases Are Implemented
-
-Releases are implemented using:
-
-- [nx](https://nx.dev/getting-started/intro) to manage workspaces and determine which workspaces have changed between commits
-- [jscutlery/semver](https://github.com/jscutlery/semver) to bump package.json versions, create release commits, and create git tags
-- [CircleCi](https://circleci.com/docs/configuration-reference/) to run the release tasks
-
-## Nx
-
-`nx` has this concept of [tasks](https://nx.dev/core-features/run-tasks#run-tasks), which are like npm scripts defined in a `project.json` file.
-
-To be consistent in the `jscutlery/semver` docs, we have defined semantic release target task in the `project.json` file as `version`.
-
-This can be run with `npx nx run <project>:version` (e.g. `npx nx run reactotron-app:version`).
-
-However, normally this will be run using `npx nx affected --target version --parallel=1 --base HEAD~1 --head HEAD`. The [affected](https://nx.dev/concepts/affected) command from `nx` will run the `version` task for the workspaces that have changed between the branches current commit and the last commit.
-
-## `jscutlery/semver`
-
-To determine the new version, `jscutlery/semver` will look at the git tags on the repo, and look for an existing tag `<project>@<version>` (e.g. `reactotron-app@1.0.0`). If it finds one, it will increment the version number based on the existing git tags.
-
-Settings for this plugin are managed using the `nx.json` and `project.json` files in a workspace.
-
-By default, only commits that touch a workspace's own folder count toward its version. `docs` and `release` commits never count.
-
-### Desktop App and Library Changes
-
-The desktop app ships `reactotron-core-contract`, `reactotron-core-server`, `reactotron-core-ui` and `reactotron-mcp`, so a releasable commit to any of them must also release the app. `apps/reactotron-app/project.json` sets two options for this:
-
-- `trackDeps` counts commits to the app's direct workspace dependencies. The list comes from `dependencies` in `apps/reactotron-app/package.json`, so every library the app ships must be listed there. A commit that only touches libraries bumps the app by a patch version, even if it is a `feat` or a breaking change.
-- `tagPrefix` must use `${target}`, not the `{projectName}` token from `nx.json`. Nx replaces `{projectName}` with `reactotron-app` before the plugin runs, so the app's changelog would list its own version for every updated library.
-
-## CircleCi
-
-CircleCi is used to run the release tasks. The `config.yml` file is located in the `.circleci` folder.
-
-CircleCi is configured to check for whether new release commits and tags are needed on every commit to a release branch: `master`, `beta`, and `alpha`.
-
-Once a new release tag is created, CircleCi will run a job to publish the artifacts for the workspace.
+Run `yarn test:release` to rehearse release commits, tags, and a partial-push retry in a temporary repository.
 
 ## npm Authentication (Trusted Publishing via OIDC)
 

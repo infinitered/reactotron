@@ -1,25 +1,54 @@
 {
   "defaultBase": "master",
-  "affected": { "legacy": true },
+  "cacheDirectory": ".nx/cache",
+  "affected": {
+    "legacy": true
+  },
   "targetDefaults": {
     "build": {
       "dependsOn": ["clean", "^build"],
       "outputs": ["{projectRoot}/dist", "{projectRoot}/build", "{projectRoot}/public/build"],
       "cache": true
     },
-    "version": {
-      "options": {
-        "preset": "conventional",
-        "tagPrefix": "{projectName}@",
-        "skipCommitTypes": ["docs", "release"],
-        "commitMessageFormat": "release({projectName}): ${version} [skip ci]"
-      }
-    },
     "test": {
       "cache": true
     },
     "lint": {
       "cache": true
+    }
+  },
+  "release": {
+    "projects": ["apps/reactotron-app", "lib/*", "!lib/reactotron-mcp"],
+    "projectsRelationship": "independent",
+    "releaseTag": {
+      "pattern": "{projectName}@{version}",
+      "checkAllBranchesWhen": false
+    },
+    "version": {
+      "currentVersionResolver": "git-tag",
+      "fallbackCurrentVersionResolver": "disk",
+      "updateDependents": "never",
+      "preserveLocalDependencyProtocols": true,
+      "versionActionsOptions": { "skipLockFileUpdate": true },
+      "git": {
+        "commit": false,
+        "tag": false,
+        "push": false
+      }
+    },
+    "changelog": {
+      "workspaceChangelog": false,
+      "projectChangelogs": {
+        "entryWhenNoChanges": "See the release commit for details.",
+        "renderOptions": {
+          "authors": false
+        }
+      },
+      "git": {
+        "commit": false,
+        "tag": false,
+        "push": false
+      }
     }
   }
 }

@@ -36,7 +36,7 @@ Nx also has a `affected` command that will run a command on all workspaces that 
 
 ### project.json
 
-Nx finds every workspace listed in the root `package.json`. A workspace only needs a `project.json` file to define targets that are not `package.json` scripts, such as the `version` target that [releases](./releasing.md) it.
+Nx finds every workspace listed in the root `package.json`. A workspace only needs a `project.json` file to define targets beyond its `package.json` scripts.
 
 Any script in the `scripts` section of the `package.json` file will be registered as a target in nx. For example, the `lint` script in the `package.json` file will be registered as a target in nx.
 

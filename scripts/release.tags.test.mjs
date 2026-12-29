@@ -1,9 +1,18 @@
 import assert from "node:assert/strict"
 import { execFileSync, spawnSync } from "node:child_process"
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
+import releaseNotes from "../apps/reactotron-app/scripts/release-notes.js"
 
 test("releases from the triggering tip and retries only missing tags", (t) => {
   const temp = mkdtempSync(join(tmpdir(), "reactotron-release-"))
@@ -18,7 +27,7 @@ test("releases from the triggering tip and retries only missing tags", (t) => {
     spawnSync(process.execPath, ["scripts/release.tags.mjs", ...args], {
       cwd: repo,
       encoding: "utf8",
-      env: { ...process.env, NX_DAEMON: "false", CI: "true" },
+      env: { ...process.env, NX_DAEMON: "false", NX_ISOLATE_PLUGINS: "false", CI: "true" },
     })
   const release = (...args) => {
     const result = run(...args)
@@ -41,10 +50,15 @@ test("releases from the triggering tip and retries only missing tags", (t) => {
   }
   mkdirSync(join(repo, "scripts"))
   cpSync(new URL("./release.tags.mjs", import.meta.url), join(repo, "scripts/release.tags.mjs"))
+  write(".gitignore", "node_modules\n.nx\n")
   write("package.json", JSON.stringify({ private: true, workspaces: ["apps/*", "lib/*"] }))
 
   const projects = [
-    ["apps", "reactotron-app", { "reactotron-core-contract": "workspace:*", "reactotron-mcp": "workspace:*" }],
+    [
+      "apps",
+      "reactotron-app",
+      { "reactotron-core-contract": "workspace:*", "reactotron-mcp": "workspace:*" },
+    ],
     ["apps", "example-app"],
     ["lib", "reactotron-core-contract"],
     ["lib", "reactotron-mcp"],
@@ -53,7 +67,10 @@ test("releases from the triggering tip and retries only missing tags", (t) => {
   for (const [group, name, dependencies] of projects) {
     const root = `${group}/${name}`
     mkdirSync(join(repo, root), { recursive: true })
-    write(`${root}/package.json`, JSON.stringify({ name, version: "1.0.0", dependencies, private: name === "reactotron-mcp" }))
+    write(
+      `${root}/package.json`,
+      JSON.stringify({ name, version: "1.0.0", dependencies, private: name === "reactotron-mcp" })
+    )
     write(`${root}/index.js`, "initial\n")
   }
 
@@ -77,11 +94,15 @@ test("releases from the triggering tip and retries only missing tags", (t) => {
   assert.equal(git("status", "--porcelain", "--untracked-files=no"), "")
 
   const hook = join(remote, "hooks", "update")
-  writeFileSync(hook, '#!/bin/sh\nif [ "$1" = "refs/tags/reactotron-core-contract@2.0.0" ]; then exit 1; fi\n', { mode: 0o755 })
+  writeFileSync(
+    hook,
+    '#!/bin/sh\nif [ "$1" = "refs/tags/reactotron-core-contract@2.0.0" ]; then exit 1; fi\n',
+    { mode: 0o755 }
+  )
   const blocked = run("--branch", "master", "--push")
   assert.notEqual(blocked.status, 0)
   const releaseCommit = git("rev-parse", "origin/master")
-  assert.notEqual(releaseCommit, tip)
+  assert.notEqual(releaseCommit, tip, blocked.stdout + blocked.stderr)
   assert.match(git("ls-remote", "--tags", "origin"), /reactotron-app@1\.0\.1/)
   assert.doesNotMatch(git("ls-remote", "--tags", "origin"), /reactotron-core-contract@2\.0\.0/)
 
@@ -94,7 +115,13 @@ test("releases from the triggering tip and retries only missing tags", (t) => {
   assert.match(remoteTags, /reactotron-core-contract@2\.0\.0/)
   assert.doesNotMatch(remoteTags, /reactotron-redux@1\.0\.1/)
   assert.match(git("show", `${releaseCommit}:apps/reactotron-app/package.json`), /workspace:\*/)
-  assert.match(git("show", `${releaseCommit}:apps/reactotron-app/CHANGELOG.md`), /1\.0\.1/)
+  const changelog = git("show", `${releaseCommit}:apps/reactotron-app/CHANGELOG.md`)
+  assert.match(
+    releaseNotes.findReleaseNotes(changelog, "1.0.1"),
+    /Updated reactotron-core-contract to 2\.0\.0/
+  )
+  const libraryNotes = git("show", `${releaseCommit}:lib/reactotron-core-contract/CHANGELOG.md`)
+  assert.match(releaseNotes.findReleaseNotes(libraryNotes, "2.0.0"), /change the protocol/)
 
   git("checkout", "-B", "beta", releaseCommit)
   commit("test: update private MCP coverage", "lib/reactotron-mcp/index.js", "coverage\n")
@@ -103,5 +130,8 @@ test("releases from the triggering tip and retries only missing tags", (t) => {
   commit("ci: exercise private MCP", "lib/reactotron-mcp/index.js", "CI\n")
   release("--branch", "beta")
   assert.equal(git("tag", "--points-at", "HEAD"), "reactotron-app@1.0.2-beta.1")
-  assert.equal(JSON.parse(readFileSync(join(repo, "lib/reactotron-mcp/package.json"), "utf8")).version, "1.0.0")
+  assert.equal(
+    JSON.parse(readFileSync(join(repo, "lib/reactotron-mcp/package.json"), "utf8")).version,
+    "1.0.0"
+  )
 })
