@@ -140,7 +140,7 @@ describe("CustomCommands", () => {
     expect(screen.getByText("Reload iOS")).toBeTruthy()
     expect(screen.queryByText("Clear Android Cache")).toBeNull()
 
-    fireEvent.click(screen.getByText("Send Command"))
+    fireEvent.click(screen.getByRole("button", { name: "Send Command" }))
 
     expect(sendCustomCommand).toHaveBeenCalledWith("reload-ios", {})
   })

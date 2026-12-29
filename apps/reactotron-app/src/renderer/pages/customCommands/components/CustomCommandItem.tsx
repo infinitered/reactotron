@@ -19,12 +19,14 @@ const Description = styled.div`
 const ArgsContainer = styled.div`
   margin-bottom: 24px;
 `
-const SendButton = styled.div`
+const SendButton = styled.button.attrs({ type: "button" })`
   display: flex;
   align-items: center;
   justify-content: center;
   background-color: ${(props) => props.theme.backgroundLighter};
+  border: none;
   border-radius: 4px;
+  font: inherit;
   width: 200px;
   min-height: 50px;
   margin-bottom: 24px;
