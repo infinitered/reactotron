@@ -1,9 +1,34 @@
-import { Menu, app, shell } from "electron"
+import { BrowserWindow, Menu, app, clipboard, ipcMain, shell } from "electron"
 import Store from "electron-store"
 
 const configStore = new Store()
 
 const isDarwin = process.platform === "darwin"
+
+export function setupSubscriptionCopyMenu() {
+  ipcMain.on(
+    "subscription-copy-menu",
+    (
+      _event,
+      { path, value, x, y }: { path: string | null; value: string; x: number; y: number }
+    ) => {
+      const window = BrowserWindow.fromWebContents(_event.sender)
+      if (!window) return
+
+      const menu = Menu.buildFromTemplate([
+        {
+          label: "Copy Path",
+          enabled: path !== null,
+          click: () => {
+            if (path !== null) clipboard.writeText(path)
+          },
+        },
+        { label: "Copy Value", click: () => clipboard.writeText(value) },
+      ])
+      menu.popup({ window, x, y })
+    }
+  )
+}
 
 function buildFileMenu() {
   const fileMenu = {

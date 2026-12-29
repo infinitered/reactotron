@@ -3,19 +3,21 @@ import { fireEvent, render, screen } from "@testing-library/react"
 import { ThemeProvider } from "styled-components"
 import { CommandType, type Command } from "reactotron-core-contract"
 import { ReactotronContext, StateContext } from "reactotron-core-ui"
+import { ipcRenderer } from "electron"
 
 import Subscriptions from "./Subscriptions"
 
-jest.mock("reactotron-core-contract", () => ({
-  CommandType: { StateValuesChange: "state.values.change" },
-}))
+jest.mock("electron", () => ({ ipcRenderer: { send: jest.fn() } }))
+
+// stringify-object ships only ES modules, which this Jest setup does not transform.
+jest.mock("stringify-object", () => jest.fn())
 
 jest.mock("reactotron-core-ui", () => {
   const React = require("react")
   return {
     ReactotronContext: React.createContext(null),
     StateContext: React.createContext(null),
-    ContentView: ({ value }) => <span>{String(value)}</span>,
+    ContentView: jest.requireActual("reactotron-core-ui").ContentView,
     Header: ({ actions }) => (
       <div>
         {actions.map(({ tip, onClick }) => (
@@ -28,6 +30,8 @@ jest.mock("reactotron-core-ui", () => {
     EmptyState: ({ title }) => <div>{title}</div>,
   }
 })
+
+beforeEach(() => jest.clearAllMocks())
 
 jest.mock("react-hotkeys", () => ({ getApplicationKeyMap: () => ({}) }))
 jest.mock("../help/components/Keybind", () => ({
@@ -80,6 +84,17 @@ function TestSubscriptions({
         </StateContext.Provider>
       </ReactotronContext.Provider>
     </ThemeProvider>
+  )
+}
+
+function renderChange(path: string, value: unknown, subscriptions = [path]) {
+  return render(
+    <TestSubscriptions
+      initialSubscriptions={subscriptions}
+      receivedCommands={[
+        { type: CommandType.StateValuesChange, payload: { changes: [{ path, value }] } },
+      ]}
+    />
   )
 }
 
@@ -136,4 +151,126 @@ it("shows fresh subscription values after clearing the previous rows", () => {
   )
 
   expect(screen.getByText("43")).toBeTruthy()
+})
+
+it("offers the concrete subscription path and value from its header", () => {
+  renderChange("repo.name", " Reactotron\n", ["repo.*"])
+
+  fireEvent.contextMenu(screen.getByText("repo.name"))
+
+  expect(ipcRenderer.send).toHaveBeenCalledWith("subscription-copy-menu", {
+    path: "repo.name",
+    value: " Reactotron\n",
+    x: 0,
+    y: 0,
+  })
+})
+
+it("targets a nested array entry without including the display wrapper in its path", () => {
+  renderChange("cart", { value: [{ name: "Coffee" }] })
+
+  fireEvent.click(screen.getAllByText("value:")[1])
+  fireEvent.click(screen.getByText("0:"))
+  fireEvent.contextMenu(screen.getByText("name:"), { clientX: 12, clientY: 34 })
+
+  expect(ipcRenderer.send).toHaveBeenCalledTimes(1)
+  expect(ipcRenderer.send).toHaveBeenCalledWith("subscription-copy-menu", {
+    path: "cart.value.0.name",
+    value: "Coffee",
+    x: 12,
+    y: 34,
+  })
+})
+
+it("uses the whole-store wildcard on the header and real keys on child nodes", () => {
+  renderChange("", { count: 0 }, ["*"])
+
+  const header = screen.getByLabelText("Whole store")
+  header.focus()
+  expect(document.activeElement).toBe(header)
+  fireEvent.keyDown(header, { key: "F10", shiftKey: true })
+  expect(ipcRenderer.send).toHaveBeenLastCalledWith("subscription-copy-menu", {
+    path: "*",
+    value: '{\n  "count": 0\n}',
+    x: 0,
+    y: 0,
+  })
+
+  const row = screen.getByText("count:").closest("li")
+  row.focus()
+  expect(document.activeElement).toBe(row)
+  fireEvent.keyDown(row, { key: "ContextMenu" })
+  expect(ipcRenderer.send).toHaveBeenCalledTimes(2)
+  expect(ipcRenderer.send).toHaveBeenLastCalledWith("subscription-copy-menu", {
+    path: "count",
+    value: "0",
+    x: 0,
+    y: 0,
+  })
+})
+
+it("keeps Copy Value available on a literal-dot property and its descendant", () => {
+  renderChange("cart", { "items.list": [false] })
+
+  const branch = screen.getByText("items.list:")
+  fireEvent.contextMenu(branch)
+  expect(ipcRenderer.send).toHaveBeenLastCalledWith("subscription-copy-menu", {
+    path: null,
+    value: "[\n  false\n]",
+    x: 0,
+    y: 0,
+  })
+
+  fireEvent.click(branch)
+  fireEvent.contextMenu(screen.getByText("false"))
+  expect(ipcRenderer.send).toHaveBeenCalledTimes(2)
+  expect(ipcRenderer.send).toHaveBeenLastCalledWith("subscription-copy-menu", {
+    path: null,
+    value: "false",
+    x: 0,
+    y: 0,
+  })
+})
+
+it("disables Copy Path for a literal-dot key returned by a wildcard subscription", () => {
+  renderChange("repo.release.name", "Reactotron", ["repo.*"])
+
+  fireEvent.contextMenu(screen.getByText("repo.release.name"))
+
+  expect(ipcRenderer.send).toHaveBeenCalledWith("subscription-copy-menu", {
+    path: null,
+    value: "Reactotron",
+    x: 0,
+    y: 0,
+  })
+})
+
+it("copies a JSON string verbatim when invoked from its preview", () => {
+  const { container } = renderChange("response", ' {"status":200}\n')
+
+  expect(container.querySelectorAll('[tabindex="0"]')).toHaveLength(2)
+  fireEvent.contextMenu(screen.getByText("status"))
+  expect(ipcRenderer.send).toHaveBeenCalledWith("subscription-copy-menu", {
+    path: "response",
+    value: ' {"status":200}\n',
+    x: 0,
+    y: 0,
+  })
+})
+
+it.each([
+  { value: null, label: "null", text: "null" },
+  { value: undefined, label: "undefined", text: "undefined" },
+  { value: false, label: "false", text: "false" },
+  { value: "", label: "field", text: "" },
+])("offers the literal copy text for $text", ({ value, label, text }) => {
+  renderChange("field", value)
+
+  fireEvent.contextMenu(screen.getByText(label))
+  expect(ipcRenderer.send).toHaveBeenCalledWith("subscription-copy-menu", {
+    path: "field",
+    value: text,
+    x: 0,
+    y: 0,
+  })
 })

@@ -5,7 +5,7 @@ import log from "electron-log"
 import { autoUpdater } from "electron-updater"
 import windowStateKeeper from "electron-window-state"
 
-import createMenu from "./menu"
+import createMenu, { setupSubscriptionCopyMenu } from "./menu"
 import { setupAndroidDeviceIPCCommands } from "./utils"
 
 const isDevelopment = process.env.NODE_ENV !== "production"
@@ -101,6 +101,7 @@ app.on("activate", () => {
 // create main BrowserWindow when electron is ready
 app.on("ready", () => {
   mainWindow = createMainWindow()
+  setupSubscriptionCopyMenu()
 
   // Sets up the electron IPC commands for android functionality on the Help screen.
   setupAndroidDeviceIPCCommands(mainWindow)

@@ -10,6 +10,7 @@ import { CommandType, type Command } from "reactotron-core-contract"
 import { MdDelete, MdAdd, MdDeleteSweep, MdNotificationsNone, MdImportExport } from "react-icons/md"
 import styled from "styled-components"
 import { getApplicationKeyMap } from "react-hotkeys"
+import { ipcRenderer } from "electron"
 
 // Move this out of this page. We are just hacking around this for now
 import { KeybindKeys, getPlatformSequence } from "../help/components/Keybind"
@@ -49,6 +50,40 @@ const SubscriptionRemove = styled.div`
   padding-left: 10px;
   color: ${(props) => props.theme.foreground};
 `
+
+function subscriptionCopyPath(prefix: string | null, segments: string[] = []) {
+  if (prefix === null || segments.some((segment) => segment.includes("."))) return null
+  if (!prefix && segments.length === 0) return "*"
+
+  const path = [...(prefix ? [prefix] : []), ...segments].join(".")
+  return !path || path.endsWith("*") || /[\r\n]/.test(path) ? null : path
+}
+
+function copyMenuProps(path: string | null, value: unknown) {
+  function openMenu(event: React.SyntheticEvent, x: number, y: number) {
+    event.preventDefault()
+    event.stopPropagation()
+    ipcRenderer.send("subscription-copy-menu", {
+      path,
+      value:
+        value !== null && typeof value === "object"
+          ? JSON.stringify(value, null, 2)
+          : String(value),
+      x,
+      y,
+    })
+  }
+
+  return {
+    tabIndex: 0,
+    onContextMenu: (event: React.MouseEvent) => openMenu(event, event.clientX, event.clientY),
+    onKeyDown: (event: React.KeyboardEvent) => {
+      if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return
+      const { left, top } = event.currentTarget.getBoundingClientRect()
+      openMenu(event, Math.round(left), Math.round(top))
+    },
+  }
+}
 
 function Subscriptions() {
   const { commands, openSubscriptionModal } = useContext(ReactotronContext)
@@ -123,16 +158,33 @@ function Subscriptions() {
           </EmptyState>
         ) : (
           subscriptionValues.map((subscription, index) => {
-            const value =
-              typeof subscription.value === "object"
-                ? { value: subscription.value }
-                : subscription.value
+            const { path } = subscription
+            // Wildcard results flatten the matched child key into the reported path.
+            const ambiguousPrefix = subscriptions.some((savedPath) => {
+              if (!savedPath.endsWith(".*")) return false
+              const parent = savedPath.slice(0, -1)
+              return path.startsWith(parent) && path.slice(parent.length).includes(".")
+            })
+            const prefix = ambiguousPrefix ? null : path
+            const wrapped = typeof subscription.value === "object"
+            const value = wrapped ? { value: subscription.value } : subscription.value
 
             return (
               <SubscriptionContainer key={`subscription-${subscription.path}-${index}`}>
-                <SubscriptionPath>{subscription.path}</SubscriptionPath>
+                <SubscriptionPath
+                  aria-label={subscription.path === "" ? "Whole store" : undefined}
+                  {...copyMenuProps(subscriptionCopyPath(prefix), subscription.value)}
+                >
+                  {subscription.path}
+                </SubscriptionPath>
                 <SubscriptionValue>
-                  <ContentView value={value} />
+                  <ContentView
+                    value={value}
+                    getNodeProps={(displaySegments, nodeValue) => {
+                      const segments = wrapped ? displaySegments.slice(1) : displaySegments
+                      return copyMenuProps(subscriptionCopyPath(prefix, segments), nodeValue)
+                    }}
+                  />
                 </SubscriptionValue>
                 <SubscriptionRemove>
                   <MdDelete

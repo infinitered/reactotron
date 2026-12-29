@@ -163,6 +163,10 @@
   "jest": {
     "preset": "ts-jest",
     "testEnvironment": "jsdom",
+    "moduleNameMapper": {
+      "^react$": "<rootDir>/node_modules/react",
+      "^styled-components$": "<rootDir>/node_modules/styled-components"
+    },
     "testMatch": [
       "**/*.test.ts",
       "**/*.test.tsx"
