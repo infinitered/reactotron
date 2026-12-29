@@ -245,6 +245,19 @@ it("disables Copy Path for a literal-dot key returned by a wildcard subscription
   })
 })
 
+it("offers the path for a direct subscription alongside a broader wildcard", () => {
+  renderChange("repo.release.name", "Reactotron", ["repo.*", "repo.release.name"])
+
+  fireEvent.contextMenu(screen.getByText("repo.release.name"))
+
+  expect(ipcRenderer.send).toHaveBeenCalledWith("subscription-copy-menu", {
+    path: "repo.release.name",
+    value: "Reactotron",
+    x: 0,
+    y: 0,
+  })
+})
+
 it("copies a JSON string verbatim when invoked from its preview", () => {
   const { container } = renderChange("response", ' {"status":200}\n')
 

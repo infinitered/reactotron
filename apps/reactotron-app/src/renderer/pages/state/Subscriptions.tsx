@@ -12,6 +12,8 @@ import styled from "styled-components"
 import { getApplicationKeyMap } from "react-hotkeys"
 import { ipcRenderer } from "electron"
 
+import type { SubscriptionCopyMenuOptions } from "../../../main/menu"
+
 // Move this out of this page. We are just hacking around this for now
 import { KeybindKeys, getPlatformSequence } from "../help/components/Keybind"
 
@@ -71,7 +73,7 @@ function copyMenuProps(path: string | null, value: unknown) {
           : String(value),
       x,
       y,
-    })
+    } satisfies SubscriptionCopyMenuOptions)
   }
 
   return {
@@ -160,11 +162,15 @@ function Subscriptions() {
           subscriptionValues.map((subscription, index) => {
             const { path } = subscription
             // Wildcard results flatten the matched child key into the reported path.
-            const ambiguousPrefix = subscriptions.some((savedPath) => {
+            const couldBeLiteralKey = subscriptions.some((savedPath) => {
               if (!savedPath.endsWith(".*")) return false
               const parent = savedPath.slice(0, -1)
               return path.startsWith(parent) && path.slice(parent.length).includes(".")
             })
+            const ambiguousPrefix =
+              couldBeLiteralKey &&
+              (!subscriptions.includes(path) ||
+                changes.some((change) => change !== subscription && change.path === path))
             const prefix = ambiguousPrefix ? null : path
             const wrapped = typeof subscription.value === "object"
             const value = wrapped ? { value: subscription.value } : subscription.value

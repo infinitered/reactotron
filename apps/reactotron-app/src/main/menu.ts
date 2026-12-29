@@ -5,14 +5,18 @@ const configStore = new Store()
 
 const isDarwin = process.platform === "darwin"
 
+export interface SubscriptionCopyMenuOptions {
+  path: string | null
+  value: string
+  x: number
+  y: number
+}
+
 export function setupSubscriptionCopyMenu() {
   ipcMain.on(
     "subscription-copy-menu",
-    (
-      _event,
-      { path, value, x, y }: { path: string | null; value: string; x: number; y: number }
-    ) => {
-      const window = BrowserWindow.fromWebContents(_event.sender)
+    (event, { path, value, x, y }: SubscriptionCopyMenuOptions) => {
+      const window = BrowserWindow.fromWebContents(event.sender)
       if (!window) return
 
       const menu = Menu.buildFromTemplate([
