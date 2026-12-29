@@ -1,6 +1,6 @@
 # Monorepo Structure
 
-Use Node.js 22 or later to develop and build Reactotron. The repo pins a Node version in `.tool-versions`.
+Use Node.js 22.13 or later to develop and build Reactotron. The repo pins a Node version in `.tool-versions`.
 
 ## Yarn 4
 

@@ -15,7 +15,7 @@ anchors:
   ### Executors
   node_executor: &node_executor
     name: node/default
-    tag: "22.19.0"
+    tag: "22.23.5"
     resource_class: large
   # Default Settings
   defaults: &defaults
@@ -299,6 +299,8 @@ jobs:
       SKIP_LIB_BUILD: "1"
     steps:
       - checkout
+      - node/install:
+          node-version: "22.23.5"
       - install-packages
       # install-packages restores cached lib/*/dist folders, which can come from another commit.
       # The app must only bundle the output build_and_test built from this commit.
@@ -337,7 +339,7 @@ jobs:
     steps:
       - checkout
       - node/install:
-          node-version: "22"
+          node-version: "22.23.5"
       - install-packages
       - run:
           name: Decode Certificates

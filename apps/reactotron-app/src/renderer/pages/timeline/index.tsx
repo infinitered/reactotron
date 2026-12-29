@@ -1,5 +1,5 @@
 import React, { useCallback, useContext, useMemo } from "react"
-import { clipboard, shell } from "electron"
+import { shell } from "electron"
 import fs from "fs"
 import os from "os"
 import path from "path"
@@ -214,7 +214,7 @@ function Timeline() {
                 <CommandComponent
                   key={command.messageId}
                   command={command}
-                  copyToClipboard={clipboard.writeText}
+                  copyToClipboard={(text) => navigator.clipboard.writeText(text)}
                   readFile={(path) => {
                     return new Promise((resolve, reject) => {
                       fs.readFile(path, "utf-8", (err, data) => {

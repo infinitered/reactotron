@@ -83,7 +83,7 @@
     "@typescript-eslint/eslint-plugin": "^6.7.5",
     "@typescript-eslint/parser": "^6.7.5",
     "babel-loader": "^8.3.0",
-    "electron": "27.0.3",
+    "electron": "45.8.2",
     "electron-builder": "^24.13.3",
     "electron-webpack": "2.8.2",
     "eslint": "^8.53.0",
@@ -131,6 +131,7 @@
       ]
     },
     "mac": {
+      "minimumSystemVersion": "13.0.0",
       "hardenedRuntime": true,
       "gatekeeperAssess": false,
       "entitlements": "entitlements.mac.plist",

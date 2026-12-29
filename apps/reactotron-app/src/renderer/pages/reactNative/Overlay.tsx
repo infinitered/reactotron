@@ -1,7 +1,7 @@
 import React, { useContext } from "react"
 import styled from "styled-components"
 import fs from "fs"
-import { nativeImage } from "electron"
+import { nativeImage, webUtils } from "electron"
 import { Header, ReactNativeContext } from "reactotron-core-ui"
 import { MdCamera } from "react-icons/md"
 
@@ -112,8 +112,10 @@ function Overlay() {
     if (event.dataTransfer.files.length !== 1) {
       return
     }
-    const file = event.dataTransfer.files[0]
-    importFile(file.path)
+    const filePath = webUtils.getPathForFile(event.dataTransfer.files[0])
+    if (filePath) {
+      importFile(filePath)
+    }
   }
 
   function removeImage(event) {
