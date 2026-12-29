@@ -1,5 +1,6 @@
 {
   "defaultBase": "master",
+  "affected": { "legacy": true },
   "targetDefaults": {
     "build": {
       "dependsOn": ["clean", "^build"],
