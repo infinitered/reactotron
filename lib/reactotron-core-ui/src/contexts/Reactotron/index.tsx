@@ -25,6 +25,11 @@ interface ContextProps extends Props {
   isSubscriptionModalOpen: boolean
   openSubscriptionModal: () => void
   closeSubscriptionModal: () => void
+
+  // Diagnostic Modal
+  isDiagnosticModalOpen: boolean
+  openDiagnosticModal: () => void
+  closeDiagnosticModal: () => void
 }
 
 const ReactotronContext = React.createContext<ContextProps>({
@@ -39,6 +44,9 @@ const ReactotronContext = React.createContext<ContextProps>({
   isSubscriptionModalOpen: false,
   openSubscriptionModal: null,
   closeSubscriptionModal: null,
+  isDiagnosticModalOpen: false,
+  openDiagnosticModal: null,
+  closeDiagnosticModal: null,
 })
 
 const Provider: FunctionComponent<React.PropsWithChildren<Props>> = ({

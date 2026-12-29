@@ -19,6 +19,9 @@ function renderSubscriptions() {
     isSubscriptionModalOpen: false,
     openSubscriptionModal: jest.fn(),
     closeSubscriptionModal: jest.fn(),
+    isDiagnosticModalOpen: false,
+    openDiagnosticModal: jest.fn(),
+    closeDiagnosticModal: jest.fn(),
   }
   const { result } = renderHook(() => useSubscriptions(), {
     wrapper: ({ children }) => (

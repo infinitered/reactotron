@@ -2,7 +2,7 @@ import React, { FunctionComponent } from "react"
 import ReactModal from "react-modal"
 import styled, { useTheme } from "styled-components"
 
-ReactModal.setAppElement(document.body)
+export const setModalAppElement = ReactModal.setAppElement
 
 const Title = styled.h1`
   margin: 0;
@@ -49,6 +49,7 @@ const Modal: FunctionComponent<React.PropsWithChildren<Props>> = ({
   return (
     <ReactModal
       isOpen={isOpen}
+      contentLabel={title}
       onAfterOpen={onAfterOpen}
       onRequestClose={onClose}
       style={{
