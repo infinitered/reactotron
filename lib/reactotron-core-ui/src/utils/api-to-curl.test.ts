@@ -53,13 +53,30 @@ describe("apiRequestToCurl", () => {
 
   it("upper-cases the method", () => {
     expect(apiRequestToCurl({ request: { method: "get", url: "u" } })).toBe("curl 'u'")
-    expect(apiRequestToCurl({ request: { method: "delete", url: "u" } })).toBe(
-      "curl -X DELETE 'u'"
-    )
+    expect(apiRequestToCurl({ request: { method: "delete", url: "u" } })).toBe("curl -X DELETE 'u'")
   })
 
   it("uses --head for HEAD", () => {
     expect(apiRequestToCurl({ request: { method: "head", url: "u" } })).toBe("curl --head 'u'")
+  })
+
+  it("preserves GET when --data-raw would imply POST", () => {
+    const command = apiRequestToCurl({ request: { method: "get", url: "u", data: false } })
+    expect(shellWords(command)).toEqual(["-X", "GET", "u", "--data-raw", "false"])
+  })
+
+  it("sends a HEAD body without combining --head and --data-raw", () => {
+    const command = apiRequestToCurl({ request: { method: "head", url: "u", data: "test" } })
+    expect(shellWords(command)).toEqual([
+      "-X",
+      "HEAD",
+      "--ignore-content-length",
+      "-H",
+      "Connection: close",
+      "u",
+      "--data-raw",
+      "test",
+    ])
   })
 
   it("sends a string body exactly as logged", () => {
@@ -76,7 +93,9 @@ describe("apiRequestToCurl", () => {
   })
 
   it("sends a body starting with @ as text", () => {
-    const command = apiRequestToCurl({ request: { method: "POST", url: "u", data: "@/etc/passwd" } })
+    const command = apiRequestToCurl({
+      request: { method: "POST", url: "u", data: "@/etc/passwd" },
+    })
     expect(command).toBe("curl -X POST 'u' --data-raw '@/etc/passwd'")
   })
 

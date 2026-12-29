@@ -10,9 +10,15 @@ export function apiRequestToCurl(payload: any = {}) {
   const { headers, data, url } = request
   const method = typeof request.method === "string" ? request.method.toUpperCase() : "GET"
 
-  if (method === "HEAD") {
+  const hasBody = data !== undefined && data !== null && data !== ""
+
+  if (method === "HEAD" && hasBody) {
+    // --head conflicts with --data-raw. With -X HEAD, curl otherwise waits
+    // for the advertised response bytes on a persistent HTTP/1.1 connection.
+    output.push("-X", "HEAD", "--ignore-content-length", "-H", shellQuote("Connection: close"))
+  } else if (method === "HEAD") {
     output.push("--head")
-  } else if (method !== "GET") {
+  } else if (method !== "GET" || hasBody) {
     output.push("-X", /^[A-Z]+$/.test(method) ? method : shellQuote(method))
   }
 
@@ -25,7 +31,7 @@ export function apiRequestToCurl(payload: any = {}) {
 
   output.push(shellQuote(url ?? ""))
 
-  if (data !== undefined && data !== null && data !== "") {
+  if (hasBody) {
     const body = typeof data === "string" ? data : JSON.stringify(data)
     // --data-raw, unlike -d, does not read a file when the body starts with "@".
     output.push("--data-raw", shellQuote(body))
