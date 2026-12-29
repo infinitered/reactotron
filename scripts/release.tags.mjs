@@ -21,15 +21,15 @@ if (dryRun && push) throw new Error("Choose either --dry-run or --push")
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim()
 const lines = (output) => (output ? output.split("\n") : [])
 const tip = git("rev-parse", "HEAD")
-const tipTrailer = `Reactotron-Release-Tip: ${tip}`
+const tipPrefix = "Reactotron-Release-Tip: "
+const tipTrailer = tipPrefix + tip
 const tagTrailer = "Reactotron-Release-Tag: "
 const desktop = "reactotron-app"
 const preid = branch === "master" ? undefined : branch
 const bumpTypes = ["patch", "minor", "major"]
 
-function bumpFor(paths, previousTag) {
-  const range = previousTag ? `refs/tags/${previousTag}..${tip}` : tip
-  const commits = git("log", "--format=%B", "-z", range, "--", ...paths)
+function bumpFor(paths, revisions) {
+  const commits = git("log", "--format=%B", "-z", ...revisions, "--", ...paths)
     .split("\0")
     .filter(Boolean)
   const bumps = commits.map((message) => {
@@ -39,6 +39,74 @@ function bumpFor(paths, previousTag) {
     return header?.[1] === "feat" ? 1 : 0
   })
   return bumpTypes[Math.max(-1, ...bumps)]
+}
+
+function versionsFor(name, tags) {
+  return tags
+    .filter((tag) => tag.startsWith(`${name}@`))
+    .map((tag) => tag.slice(name.length + 1))
+    .filter((version) => {
+      if (!semver.valid(version)) return false
+      const channel = semver.prerelease(version)?.[0]
+      return channel === undefined || channel === preid
+    })
+    .sort(semver.rcompare)
+}
+
+function affectedBy(commit) {
+  return JSON.parse(
+    execFileSync(
+      process.execPath,
+      [
+        require.resolve("nx/bin/nx"),
+        "show",
+        "projects",
+        "--affected",
+        "--json",
+        "--base",
+        `${commit}^1`,
+        "--head",
+        commit,
+      ],
+      { encoding: "utf8" }
+    )
+  )
+}
+
+// Commits that should have had their own release run since the last release commit.
+function earlierTips() {
+  // Match generated releases and the version commits that preceded Nx Release. Other `release`
+  // commits must not end the scan, or the changes before them would never ship.
+  const lastRelease = git(
+    "log",
+    "--first-parent",
+    "--extended-regexp",
+    `--grep=^(release\\(|${tipPrefix})`,
+    "--format=%H %P%n%B",
+    "-z",
+    `${tip}^1`
+  )
+    .split("\0")
+    .find((entry) => {
+      const [commits, subject, ...body] = entry.split("\n")
+      return (
+        body.includes(tipPrefix + commits.split(" ")[1]) ||
+        /^release\([\w-]+\): \d+\.\d+\.\d+(-\w+\.\d+)? \[skip ci\]$/.test(subject)
+      )
+    })
+    ?.split(" ")[0]
+  return git(
+    "log",
+    "--first-parent",
+    "--min-parents=1",
+    "--format=%H %B",
+    "-z",
+    `${tip}^1`,
+    ...(lastRelease ? [`^${lastRelease}`] : [])
+  )
+    .split("\0")
+    .filter((entry) => entry && !/\[(skip ci|ci skip)\]/i.test(entry))
+    .map((entry) => entry.split(" ")[0])
 }
 
 function pushTags(commit, tags) {
@@ -80,7 +148,11 @@ async function run() {
           `${tip}..${remoteTip}`
         )
       ).find((commit) => git("rev-parse", `${commit}^1`) === tip)
-      if (!release) throw new Error(`Release branch ${branch} advanced beyond ${tip}`)
+      if (!release) {
+        throw new Error(
+          `Release branch ${branch} advanced beyond ${tip}. The next release run on ${branch} includes this commit.`
+        )
+      }
       const tags = lines(git("show", "-s", "--format=%B", release))
         .filter((line) => line.startsWith(tagTrailer))
         .map((line) => line.slice(tagTrailer.length))
@@ -90,52 +162,43 @@ async function run() {
   }
 
   const projects = (await createProjectGraphAsync()).nodes
-  const affected = JSON.parse(
-    execFileSync(
-      process.execPath,
-      [
-        require.resolve("nx/bin/nx"),
-        "show",
-        "projects",
-        "--affected",
-        "--json",
-        "--base",
-        `${tip}^1`,
-        "--head",
-        tip,
-      ],
-      { encoding: "utf8" }
-    )
-  )
   const desktopDependencies = Object.keys(
     readJsonFile(`${projects[desktop].data.root}/package.json`).dependencies
   ).filter((name) => projects[name]?.data.root.startsWith("lib/"))
 
+  const isReleasable = (name) =>
+    name === desktop ||
+    (projects[name].data.root.startsWith("lib/") &&
+      !readJsonFile(`${projects[name].data.root}/package.json`).private)
+  const releaseBump = (name, revisions) =>
+    bumpFor([projects[name].data.root], revisions) ||
+    (name === desktop &&
+      desktopDependencies.length > 0 &&
+      bumpFor(
+        desktopDependencies.map((dependency) => projects[dependency].data.root),
+        revisions
+      ) &&
+      "patch")
+
+  const candidates = new Set(affectedBy(tip).filter(isReleasable))
+  // A newer push stops an older run, so pick up what earlier runs left unreleased.
+  const allTags = lines(git("tag", "--list"))
+  for (const commit of earlierTips()) {
+    for (const name of affectedBy(commit).filter(isReleasable)) {
+      const released = versionsFor(name, allTags).map((version) => `^refs/tags/${name}@${version}`)
+      if (releaseBump(name, [commit, ...released])) candidates.add(name)
+    }
+  }
+
   const tags = lines(git("tag", "--merged", tip))
   const versionGroups = new Map()
-  for (const name of affected.sort()) {
-    const { root } = projects[name].data
-    const pkg = readJsonFile(`${root}/package.json`)
-    if (name !== desktop && (!root.startsWith("lib/") || pkg.private)) continue
-    const previousVersion = tags
-      .filter((tag) => tag.startsWith(`${name}@`))
-      .map((tag) => tag.slice(name.length + 1))
-      .filter((version) => {
-        if (!semver.valid(version)) return false
-        const channel = semver.prerelease(version)?.[0]
-        return channel === undefined || channel === preid
-      })
-      .sort(semver.rcompare)[0]
-    const previousTag = previousVersion && `${name}@${previousVersion}`
-    const bump =
-      bumpFor([root], previousTag) ||
-      (name === desktop &&
-        desktopDependencies.length > 0 &&
-        bumpFor(
-          desktopDependencies.map((dependency) => projects[dependency].data.root),
-          previousTag
-        ) &&
-        "patch")
+  for (const name of [...candidates].sort()) {
+    const pkg = readJsonFile(`${projects[name].data.root}/package.json`)
+    const previousVersion = versionsFor(name, tags)[0]
+    const bump = releaseBump(
+      name,
+      previousVersion ? [tip, `^refs/tags/${name}@${previousVersion}`] : [tip]
+    )
     if (!bump) continue
     const currentVersion = previousVersion || pkg.version
     const nextVersion = semver.inc(

@@ -37,6 +37,7 @@
       }
     },
     "changelog": {
+      "automaticFromRef": true,
       "workspaceChangelog": false,
       "projectChangelogs": {
         "entryWhenNoChanges": "See the release commit for details.",

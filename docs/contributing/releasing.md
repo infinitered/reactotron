@@ -8,6 +8,10 @@ CircleCI runs `yarn release:tags --push` on `master`, `beta`, and `alpha`. Use `
 
 The release command uses Nx affected to select workspaces from the triggering commit and its first parent. It determines each candidate's bump from commits that touch its directory since its latest reachable `<workspace>@<version>` tag. `feat` bumps the minor version, breaking changes bump the major version, and other commits bump the patch version. `docs` and `release` commits skip version bumps.
 
+A release run must never publish from a commit that is behind its branch. If a newer commit lands first, the older run fails without pushing anything. The next run also checks each first-parent commit since the last release commit and adds any workspace that the commit's own run should have released. This covers superseded, failed, and canceled runs, and earlier commits in a multi-commit push. `[skip ci]` commits do not select workspaces. Their changes ship the next time a later commit selects the same workspace.
+
+A workspace without a release tag starts from the version in its `package.json`. Its first changelog covers every commit since the workspace was added.
+
 The desktop app also gets a patch bump when commits since its last release only change libraries listed in its workspace dependencies. This includes the private `reactotron-mcp` workspace. The example app and private workspace do not receive release tags.
 
 Nx Release updates manifests and project changelogs, then creates one release commit with a tag for each released workspace. Keep workspace dependency ranges as `workspace:*`. CircleCI pushes the commit before pushing each tag individually. Rerun a failed tag job for the same triggering commit to publish any missing tags.
@@ -16,7 +20,7 @@ Nx Release updates manifests and project changelogs, then creates one release co
 
 Each published tag triggers CircleCI to build and publish the corresponding artifacts. Library tags publish to npm under `latest`, `beta`, or `alpha`. Desktop tags publish installers to GitHub Releases.
 
-Run `yarn test:release` to rehearse release commits, tags, and a partial-push retry in a temporary repository.
+Run `yarn test:release` to rehearse release commits, tags, first releases, superseded runs, and a partial-push retry in a temporary repository.
 
 ## npm Authentication (Trusted Publishing via OIDC)
 
