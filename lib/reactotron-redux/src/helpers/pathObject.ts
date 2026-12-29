@@ -9,7 +9,7 @@ export default function pathObject(path: string, obj: any) {
     const curPath = splitPaths[i]
     pathedObj = pathedObj[curPath]
 
-    if (i < splitPaths.length - 1 && typeof pathedObj !== "object") {
+    if (i < splitPaths.length - 1 && (pathedObj === null || typeof pathedObj !== "object")) {
       pathedObj = undefined
       break
     }
