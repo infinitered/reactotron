@@ -1,30 +1,35 @@
-export function apiRequestToCurl(payload: any = {}) {
-  const output = []
-  const request = payload.request || {}
-  const { method, headers, data, url } = request
+// Single-quotes a value for a POSIX shell. Nothing is special inside single
+// quotes, so only a single quote itself needs escaping: close, \', reopen.
+function shellQuote(value: unknown): string {
+  return `'${String(value).replace(/'/g, "'\\''")}'`
+}
 
-  if (method === "GET") {
-    output.push("curl")
-  } else {
-    output.push(`curl -X ${method} `)
+export function apiRequestToCurl(payload: any = {}) {
+  const output = ["curl"]
+  const request = payload.request || {}
+  const { headers, data, url } = request
+  const method = typeof request.method === "string" ? request.method.toUpperCase() : "GET"
+
+  if (method === "HEAD") {
+    output.push("--head")
+  } else if (method !== "GET") {
+    output.push("-X", /^[A-Z]+$/.test(method) ? method : shellQuote(method))
   }
 
   for (const header in headers) {
-    output.push(` -H "${header}:${headers[header]}"`)
+    output.push("-H", shellQuote(`${header}: ${headers[header]}`))
   }
 
-  output.push(` ${url}`)
+  // curl reads [] and {} in a URL as a pattern, as in "ids[]=1", unless told not to.
+  if (/[[\]{}]/.test(String(url))) output.push("--globoff")
 
-  if (data) {
-    let parsedData = data
-    try {
-      if (typeof data === "string") {
-        parsedData = JSON.parse(parsedData)
-      }
-      parsedData = JSON.stringify(parsedData)
-    } catch (e) {}
-    output.push(` -d '${parsedData}'`)
+  output.push(shellQuote(url ?? ""))
+
+  if (data !== undefined && data !== null && data !== "") {
+    const body = typeof data === "string" ? data : JSON.stringify(data)
+    // --data-raw, unlike -d, does not read a file when the body starts with "@".
+    output.push("--data-raw", shellQuote(body))
   }
 
-  return output.join("")
+  return output.join(" ")
 }
