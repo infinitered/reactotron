@@ -10,6 +10,7 @@
  */
 
 // on the server side, we'll be swapping out these values
+// keys are lowercase because values are lowercased before the lookup
 const replacements: { [key: string]: any } = Object.create(null)
 replacements["~~~ undefined ~~~"] = undefined
 replacements["~~~ null ~~~"] = null
@@ -17,9 +18,9 @@ replacements["~~~ false ~~~"] = false
 replacements["~~~ zero ~~~"] = 0
 replacements["~~~ empty string ~~~"] = ""
 replacements["~~~ anonymous function ~~~"] = "fn()"
-replacements["~~~ NaN ~~~"] = NaN
-replacements["~~~ Infinity ~~~"] = Infinity
-replacements["~~~ -Infinity ~~~"] = -Infinity
+replacements["~~~ nan ~~~"] = NaN
+replacements["~~~ infinity ~~~"] = Infinity
+replacements["~~~ -infinity ~~~"] = -Infinity
 
 /**
  * Walks an object replacing any values with new values.  This mutates!
