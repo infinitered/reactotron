@@ -4,8 +4,10 @@ import {
   SubscriptionAddModal,
   ReactotronContext,
   StateContext,
+  DiagnosticModal,
 } from "reactotron-core-ui"
 import StandaloneContext from "./contexts/Standalone"
+import { getServerStatusData } from "./components/SideBar/Sidebar"
 import McpSettingsModal from "./components/McpSettingsModal"
 
 function RootModals() {
@@ -19,10 +21,19 @@ function RootModals() {
     // Subscription Modal
     isSubscriptionModalOpen,
     closeSubscriptionModal,
+    // Diagnostic Modal
+    isDiagnosticModalOpen,
+    closeDiagnosticModal,
   } = useContext(ReactotronContext)
   const { addSubscription } = useContext(StateContext)
-  const { mcpSettingsOpen, closeMcpSettings, mcpRedactionConfig, updateMcpRedactionConfig } =
-    useContext(StandaloneContext)
+  const {
+    serverStatus,
+    mcpSettingsOpen,
+    closeMcpSettings,
+    mcpRedactionConfig,
+    updateMcpRedactionConfig,
+  } = useContext(StandaloneContext)
+  const { port, serverStatusText } = getServerStatusData(serverStatus)
 
   const dispatchAction = (action: any) => {
     sendCommand("state.action.dispatch", { action })
@@ -48,6 +59,15 @@ function RootModals() {
           // TODO: Get this out of here.
           closeSubscriptionModal()
           addSubscription(path)
+        }}
+      />
+      <DiagnosticModal
+        isOpen={isDiagnosticModalOpen}
+        onClose={closeDiagnosticModal}
+        port={port}
+        serverStatusText={serverStatusText}
+        onRefresh={() => {
+          window.location.reload()
         }}
       />
       <McpSettingsModal

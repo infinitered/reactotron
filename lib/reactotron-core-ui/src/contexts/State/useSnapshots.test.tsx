@@ -23,6 +23,9 @@ function renderSnapshots() {
     isSubscriptionModalOpen: false,
     openSubscriptionModal: jest.fn(),
     closeSubscriptionModal: jest.fn(),
+    isDiagnosticModalOpen: false,
+    openDiagnosticModal: jest.fn(),
+    closeDiagnosticModal: jest.fn(),
   }
   const { result } = renderHook(() => useSnapshots(), {
     wrapper: ({ children }) => (

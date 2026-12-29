@@ -2,6 +2,24 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [6.0.0](https://github.com/infinitered/reactotron/compare/reactotron-react-native@5.3.1...reactotron-react-native@6.0.0) (2026-12-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* Remove the storybook export, useReactNative storybook option, and storybookSwitcher wrapper from reactotron-react-native. Remove the Storybook command from reactotron-core-contract. Apps can use Storybook's own entry point independently of Reactotron.
+
+### Features
+
+* **asyncStorage:** support regex ignores ([#1559](https://github.com/infinitered/reactotron/issues/1559)) [skip ci] ([95b5b90](https://github.com/infinitered/reactotron/commit/95b5b906d83f675ee56edba6e0deffd61c3e12d5))
+* **custom-commands:** add placeholder and sensitive options to command args ([#1456](https://github.com/infinitered/reactotron/issues/1456)) [skip ci] ([71aacf8](https://github.com/infinitered/reactotron/commit/71aacf816f80ad19da2f6fd877cec8940e611186))
+* remove Storybook integration ([#1545](https://github.com/infinitered/reactotron/issues/1545)) [skip ci] ([98683df](https://github.com/infinitered/reactotron/commit/98683df490d517c2471d203791f8ffbc440afd93))
+
+
+### Bug Fixes
+
+* **reactotron-react-native:** capture Request bodies ([#1619](https://github.com/infinitered/reactotron/issues/1619)) [skip ci] ([17f9a5b](https://github.com/infinitered/reactotron/commit/17f9a5b8689ef78046fb33176f9e7b54dfea1784))
+
 ### [5.3.1](https://github.com/infinitered/reactotron/compare/reactotron-react-native@5.3.0...reactotron-react-native@5.3.1) (2026-08-13)
 
 

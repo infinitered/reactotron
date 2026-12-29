@@ -2,6 +2,29 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [4.0.0](https://github.com/infinitered/reactotron/compare/reactotron-app@3.11.1...reactotron-app@4.0.0) (2026-12-29)
+
+### Dependency Updates
+
+* `reactotron-core-contract` updated to version `1.0.0`
+* `reactotron-core-server` updated to version `4.0.0`
+* `reactotron-core-ui` updated to version `3.0.0`
+* `reactotron-mcp` updated to version `0.1.0`
+
+### ⚠ BREAKING CHANGES
+
+* Remove the storybook export, useReactNative storybook option, and storybookSwitcher wrapper from reactotron-react-native. Remove the Storybook command from reactotron-core-contract. Apps can use Storybook's own entry point independently of Reactotron.
+
+### Features
+
+* **custom-commands:** add placeholder and sensitive options to command args ([#1456](https://github.com/infinitered/reactotron/issues/1456)) [skip ci] ([71aacf8](https://github.com/infinitered/reactotron/commit/71aacf816f80ad19da2f6fd877cec8940e611186))
+* remove Storybook integration ([#1545](https://github.com/infinitered/reactotron/issues/1545)) [skip ci] ([98683df](https://github.com/infinitered/reactotron/commit/98683df490d517c2471d203791f8ffbc440afd93))
+
+
+### Bug Fixes
+
+* **deps:** update dependencies ([#1633](https://github.com/infinitered/reactotron/issues/1633)) [skip ci] ([9b36b95](https://github.com/infinitered/reactotron/commit/9b36b95ecdff3e24affa73678f658f39a1200637))
+
 ### [3.11.1](https://github.com/infinitered/reactotron/compare/reactotron-app@3.11.0...reactotron-app@3.11.1) (2026-12-28)
 
 ### Dependency Updates

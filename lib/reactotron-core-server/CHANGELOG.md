@@ -2,6 +2,22 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [4.0.0](https://github.com/infinitered/reactotron/compare/reactotron-core-server@3.3.0...reactotron-core-server@4.0.0) (2026-12-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* **reactotron-core-server:** Building or developing Reactotron and running the standalone reactotron-core-server CLI now require Node.js 22 or later.
+
+### Features
+
+* **reactotron-core-server:** add CLI ([#1585](https://github.com/infinitered/reactotron/issues/1585)) [skip ci] ([0065a0b](https://github.com/infinitered/reactotron/commit/0065a0b42b28ed80ce8150455350c12077e880a6))
+
+
+### Bug Fixes
+
+* **deps:** update dependencies ([#1633](https://github.com/infinitered/reactotron/issues/1633)) [skip ci] ([9b36b95](https://github.com/infinitered/reactotron/commit/9b36b95ecdff3e24affa73678f658f39a1200637))
+
 ## [3.3.0](https://github.com/infinitered/reactotron/compare/reactotron-core-server@3.2.1...reactotron-core-server@3.3.0) (2026-05-01)
 
 
