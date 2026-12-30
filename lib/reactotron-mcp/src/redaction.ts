@@ -438,15 +438,35 @@ function redactValue(data: unknown, ctx: RedactionContext, currentPath: string):
   if (Array.isArray(data)) {
     if (ctx.seen.has(data)) return [REDACTED]
     ctx.seen.add(data)
+    // Maps and React Native FormData fields arrive as a list of [key, value] pairs.
+    const isPairList = data.every((item) => Array.isArray(item) && item.length === 2)
     const items = data.map((item, i) => {
-      if (!ctx.parsed.trackPaths) return redactValue(item, ctx, "")
-      return redactValue(item, ctx, currentPath ? `${currentPath}.${i}` : String(i))
+      const itemPath = ctx.parsed.trackPaths ? joinPath(currentPath, String(i)) : ""
+      const redacted = redactValue(item, ctx, itemPath)
+      if (isPairList && Array.isArray(redacted) && isRedactedKey(item[0], ctx, currentPath)) {
+        redacted[1] = REDACTED
+      }
+      return redacted
     })
     ctx.seen.delete(data)
     return items
   }
 
   return redactObject(data as Record<string, unknown>, ctx, currentPath)
+}
+
+function joinPath(parent: string, key: string): string {
+  return parent ? `${parent}.${key}` : key
+}
+
+/** Whether a rule masks the value stored under `key` in the container at `currentPath`. */
+function isRedactedKey(key: unknown, ctx: RedactionContext, currentPath: string): boolean {
+  if (typeof key !== "string") return false
+  const { sensitiveKeysLower, statePathPatterns, trackPaths } = ctx.parsed
+  return (
+    sensitiveKeysLower.has(key.toLowerCase()) ||
+    (trackPaths && matchesStatePath(joinPath(currentPath, key), statePathPatterns))
+  )
 }
 
 function redactObject(

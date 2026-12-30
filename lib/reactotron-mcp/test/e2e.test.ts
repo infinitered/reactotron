@@ -31,6 +31,11 @@ function reducer(state = initialState, action: { type: string }) {
       return { ...state, counter: state.counter + 1 }
     case "rotateSecrets":
       return { ...state, user: { ...state.user, password: NEW_PASSWORD }, vault: { pin: NEW_PIN } }
+    case "storeMap":
+      return {
+        ...state,
+        lookup: new Map([["password", PASSWORD], ["pin", PIN], ["name", "Ada"]]),
+      }
     default:
       return state
   }
@@ -80,7 +85,7 @@ beforeEach(async () => {
     // Closing a socket that never connected emits an error, which would crash Jest.
     createSocket: (url: string) => new WebSocket(url).on("error", () => {}) as any,
     getClientId: async () => "e2e-app",
-    mcpRedaction: { additionalRules: { statePathPatterns: ["vault.*"] } },
+    mcpRedaction: { additionalRules: { statePathPatterns: ["vault.*", "lookup.pin"] } },
   }).use(reactotronRedux() as any)
   createStore(reducer, app.createEnhancer())
   app.connect()
@@ -183,6 +188,31 @@ describe("redaction of what the app sends", () => {
     expect(text).toContain('"path":["user","password"]')
     for (const secret of [PASSWORD, PIN, NEW_PASSWORD, NEW_PIN]) {
       expect(text).not.toContain(secret)
+    }
+  })
+
+  test("a Map in Redux state is masked by its keys", async () => {
+    await callTool("dispatch_action", { actionType: "storeMap" })
+    const lookup = await callTool("request_state", { path: "lookup" })
+    expect(lookup.state).toEqual([
+      ["password", "[REDACTED]"],
+      ["pin", "[REDACTED]"],
+      ["name", "Ada"],
+    ])
+
+    await callTool("subscribe_state", { path: "lookup" })
+    await until(() => receivedCount("state.values.change") > 0)
+
+    for (const path of [
+      "state/current",
+      "state/subscriptions",
+      "timeline/state.values.response",
+      "timeline/state.action.complete",
+    ]) {
+      const text = await readResource(path)
+      expect(text).toContain('["password","[REDACTED]"]')
+      expect(text).not.toContain(PASSWORD)
+      expect(text).not.toContain(PIN)
     }
   })
 

@@ -862,6 +862,103 @@ describe("redact() — shared references and circular arrays", () => {
   })
 })
 
+describe("redact() — lists of [key, value] pairs", () => {
+  const rules: McpRedactionRules = {
+    sensitiveKeys: ["password", "session", "token"],
+    statePathPatterns: ["lookup.pin", "vault.*"],
+    valuePatterns: ["sk-[a-z0-9]{8,}"],
+  }
+
+  test("masks the value of a sensitive key (case-insensitive) and keeps the rest", () => {
+    const pairs = [["Password", "hunter2"], ["name", "Ada"], [1, "one"], [{ id: 1 }, "object"]]
+    expect(redact({ secrets: pairs }, rules)).toEqual({
+      secrets: [["Password", REDACTED], ["name", "Ada"], [1, "one"], [{ id: 1 }, "object"]],
+    })
+  })
+
+  test("masks a value of any type", () => {
+    expect(redact([["password", { hint: "cat" }], ["token", ["a", "b"]]], rules)).toEqual([
+      ["password", REDACTED],
+      ["token", REDACTED],
+    ])
+  })
+
+  test("masks pairs nested in the value of another pair", () => {
+    expect(redact([["user", [["password", "hunter2"], ["name", "Ada"]]]], rules)).toEqual([
+      ["user", [["password", REDACTED], ["name", "Ada"]]],
+    ])
+  })
+
+  test("masks pairs inside a JSON string", () => {
+    expect(redact('[["password","hunter2"]]', rules)).toBe(`[["password","${REDACTED}"]]`)
+  })
+
+  test("masks the fields of a React Native FormData body", () => {
+    const body = { _parts: [["email", "ada@example.com"], ["password", "hunter2"]] }
+    expect(redact({ request: { data: body } }, rules)).toEqual({
+      request: { data: { _parts: [["email", "ada@example.com"], ["password", REDACTED]] } },
+    })
+  })
+
+  test("matches state path patterns against the pair's key", () => {
+    const pairs = [["pin", "1234"], ["name", "Ada"]]
+    const expected = [["pin", REDACTED], ["name", "Ada"]]
+    expect(redact({ lookup: pairs }, rules)).toEqual({ lookup: expected })
+    expect(redact(pairs, rules, "lookup")).toEqual(expected)
+    expect(redact({ other: pairs }, rules)).toEqual({ other: pairs })
+  })
+
+  test("a wildcard pattern over the list still masks each pair's key", () => {
+    expect(redact({ vault: [["customer-42", "1234"]] }, rules)).toEqual({ vault: [REDACTED] })
+  })
+
+  test("value patterns still apply to the key of a masked pair", () => {
+    const pairs = [["sk-abcdef123456", "1234"]]
+    const keyRules = { ...rules, statePathPatterns: ["lookup.sk-abcdef123456"] }
+    expect(redact({ lookup: pairs }, keyRules)).toEqual({ lookup: [[REDACTED, REDACTED]] })
+  })
+
+  test.each([
+    ["a list of key names", ["password", "session"]],
+    ["a path", { path: ["session", "id"] }],
+    ["coordinates", [[1, 2], [3, 4]]],
+    ["3-item rows", [["password", "a", "b"], ["token", "c", "d"]]],
+    ["a list where only some items are pairs", [["password", "a"], "b"]],
+    ["empty arrays", [[], []]],
+  ])("leaves %s alone", (_name, data) => {
+    expect(redact(data, rules)).toEqual(data)
+  })
+
+  test("does not throw on malformed or prototype-named pairs", () => {
+    const data = JSON.parse(
+      '[["__proto__",{"password":"hunter2"}],["constructor","a"],["toString",null],[null,null],["password",{"__proto__":1}]]'
+    )
+    expect(redact(data, rules)).toEqual([
+      ["__proto__", { password: REDACTED }],
+      ["constructor", "a"],
+      ["toString", null],
+      [null, null],
+      ["password", REDACTED],
+    ])
+    expect(({} as any).password).toBeUndefined()
+
+    // eslint-disable-next-line no-sparse-arrays
+    for (const odd of [[,], [[,]], [[, "a"]], [[undefined, undefined]], [null, ["password", "a"]]]) {
+      expect(() => redact(odd, rules)).not.toThrow()
+    }
+  })
+
+  test("does not overflow the stack on pairs that contain themselves", () => {
+    const pairs: any[] = [["password", "hunter2"]]
+    pairs.push(["self", pairs])
+    const pair: any[] = ["password"]
+    pair.push(pair)
+
+    expect(redact(pairs, rules)).toEqual([["password", REDACTED], ["self", [REDACTED]]])
+    expect(redact([pair], rules)).toEqual([["password", REDACTED]])
+  })
+})
+
 describe("redactCommand() — preserves configured sensitive-key masks", () => {
   function mockServer(connections: Array<{ clientId: string; mcpRedaction?: McpRedactionConfig }> = []) {
     return { connections } as any
@@ -953,6 +1050,17 @@ describe("redactCommand() — preserves configured sensitive-key masks", () => {
     } as any
 
     expect(() => redactor.redactCommand(cmd)).not.toThrow()
+  })
+
+  test("does not match a pair key as a root state path where path tracking is off", () => {
+    const redactor = createRedactor(mockServer(), {
+      ...DEFAULT_SERVER_CONFIG,
+      defaults: { ...DEFAULT_SERVER_CONFIG.defaults, statePathPatterns: ["theme"] },
+    })
+    const diff = [{ path: "ui.options", value: 1, meta: [["theme", "dark"]] }]
+    const result = redactor.redactCommand({ type: "state.action.complete", payload: {}, diff } as any)
+
+    expect((result.diff as any)[0].meta).toEqual([["theme", "dark"]])
   })
 
   test("does not treat response array indices as state paths in MST patches, state keys, or diffs", () => {
