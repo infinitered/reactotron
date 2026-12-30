@@ -886,12 +886,12 @@ describe("redactAsyncStorageData()", () => {
   })
 })
 
-describe("createRedactor()", () => {
-  // Minimal mock: connections is the only field createRedactor reaches into.
-  function mockServer(connections: Array<{ clientId: string; mcpRedaction?: McpRedactionConfig }>) {
-    return { connections } as any
-  }
+// Minimal mock: connections is the only field createRedactor reaches into.
+function mockServer(connections: Array<{ clientId: string; mcpRedaction?: McpRedactionConfig }> = []) {
+  return { connections } as any
+}
 
+describe("createRedactor()", () => {
   test("memoizes rule resolution per clientId", () => {
     // Spy on resolveEffectiveRules by counting how many times the underlying
     // server.connections lookup runs. Since we can't spy on the internal helper
@@ -1090,10 +1090,6 @@ describe("redact() — lists of [key, value] pairs", () => {
 })
 
 describe("redactCommand() — preserves configured sensitive-key masks", () => {
-  function mockServer(connections: Array<{ clientId: string; mcpRedaction?: McpRedactionConfig }> = []) {
-    return { connections } as any
-  }
-
   test("preserves sensitive-key mask on top-level payload", () => {
     const config: McpRedactionServerConfig = {
       ...DEFAULT_SERVER_CONFIG,
@@ -1245,7 +1241,7 @@ describe("redactCommand() — state shapes anchored at their state path", () => 
     ...DEFAULT_SERVER_CONFIG,
     defaults: { ...DEFAULT_SERVER_CONFIG.defaults, statePathPatterns: ["vault.*", "config.keys"] },
   }
-  const redactor = createRedactor({ connections: [] } as any, config)
+  const redactor = createRedactor(mockServer(), config)
   const redactPayload = (type: string, payload: unknown) =>
     redactor.redactCommand({ type, payload } as any).payload as any
 
@@ -1267,7 +1263,7 @@ describe("redactCommand() — state shapes anchored at their state path", () => 
   })
 
   test("masks a dotted sensitive key that a wildcard subscription put in the path", () => {
-    const dotted = createRedactor({ connections: [] } as any, {
+    const dotted = createRedactor(mockServer(), {
       ...config,
       defaults: { ...config.defaults, sensitiveKeys: ["com.app.pin"] },
     })

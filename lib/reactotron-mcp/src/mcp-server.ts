@@ -6,7 +6,7 @@ import type { Command } from "reactotron-core-contract"
 
 import { registerResources } from "./resources"
 import { registerTools } from "./tools"
-import { DEFAULT_SERVER_CONFIG, type McpRedactionServerConfig, type SeenConnection } from "./redaction"
+import { createRedactor, DEFAULT_SERVER_CONFIG, type McpRedactionServerConfig, type SeenConnection } from "./redaction"
 
 export interface ReactotronMcpServer {
   start(port?: number): Promise<void>
@@ -58,7 +58,7 @@ export function createMcpServer(
   const seenConnections = new Map<number, SeenConnection>()
 
   function rememberConnections() {
-    for (const { id, clientId, mcpRedaction } of reactotronServer.connections as any[]) {
+    for (const { id, clientId, mcpRedaction } of reactotronServer.connections as SeenConnection[]) {
       seenConnections.set(id, { id, clientId, mcpRedaction })
     }
   }
@@ -90,8 +90,10 @@ export function createMcpServer(
       { name: "reactotron", version: "0.1.0" },
       { capabilities: { resources: {}, tools: {} } }
     )
-    registerResources(mcp, reactotronServer, commandBuffer, serverRedactionConfig, seenConnections)
-    registerTools(mcp, reactotronServer, commandBuffer, serverRedactionConfig, seenConnections)
+    const config = serverRedactionConfig
+    const makeRedactor = () => createRedactor(reactotronServer, config, seenConnections)
+    registerResources(mcp, reactotronServer, commandBuffer, makeRedactor)
+    registerTools(mcp, reactotronServer, commandBuffer, makeRedactor)
     return mcp
   }
 

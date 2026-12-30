@@ -1,4 +1,5 @@
 import { getPort } from "get-port-please"
+import type { McpRedactionConfig } from "reactotron-core-contract"
 import { createServer } from "reactotron-core-server"
 import { createMcpServer } from "../src/mcp-server"
 import WebSocket from "ws"
@@ -45,7 +46,8 @@ function parseSSE(body: string): any {
 // Helper: connect a mock app to the relay
 function connectMockApp(
   relayPort: number,
-  appName = "TestApp"
+  appName = "TestApp",
+  mcpRedaction?: McpRedactionConfig
 ): Promise<WebSocket> {
   return new Promise((resolve) => {
     const ws = new WebSocket(`ws://localhost:${relayPort}`)
@@ -58,6 +60,7 @@ function connectMockApp(
             platform: "ios",
             platformVersion: "17.0",
             clientId: `${appName}-ios-test`,
+            mcpRedaction,
           },
         })
       )
@@ -820,40 +823,35 @@ describe("large response truncation", () => {
   })
 })
 
-describe("per-client redaction across multiple connected apps", () => {
-  function connectAppWithConfig(
-    port: number,
-    name: string,
-    mcpRedaction: any
-  ): Promise<WebSocket> {
-    return new Promise((resolve) => {
-      const ws = new WebSocket(`ws://localhost:${port}`)
-      ws.on("open", () => {
-        ws.send(
-          JSON.stringify({
-            type: "client.intro",
-            payload: {
-              name,
-              platform: "ios",
-              platformVersion: "17.0",
-              clientId: `${name}-ios-test`,
-              mcpRedaction,
-            },
-          })
-        )
-        setTimeout(() => resolve(ws), 100)
-      })
-    })
-  }
+async function readResourceText(id: number, uri: string): Promise<string> {
+  const res = await mcpRequest(mcpPort, {
+    jsonrpc: "2.0",
+    method: "resources/read",
+    id,
+    params: { uri },
+  })
+  return parseSSE(res.body).result.contents[0].text
+}
 
+async function callTool(id: number, name: string, args: Record<string, unknown>) {
+  const res = await mcpRequest(mcpPort, {
+    jsonrpc: "2.0",
+    method: "tools/call",
+    id,
+    params: { name, arguments: args },
+  })
+  return JSON.parse(parseSSE(res.body).result.content[0].text)
+}
+
+describe("per-client redaction across multiple connected apps", () => {
   test("each app's events are redacted with its own additionalRules", async () => {
     // App A redacts "fooSecret"; App B redacts "barSecret". Each emits a log
     // containing both keys. Verify cross-app rules don't leak: app A's log
     // should still show "barSecret" (only fooSecret redacted), and vice versa.
-    const appA = await connectAppWithConfig(relayPort, "AppA", {
+    const appA = await connectMockApp(relayPort, "AppA", {
       additionalRules: { sensitiveKeys: ["fooSecret"] },
     })
-    const appB = await connectAppWithConfig(relayPort, "AppB", {
+    const appB = await connectMockApp(relayPort, "AppB", {
       additionalRules: { sensitiveKeys: ["barSecret"] },
     })
 
@@ -947,13 +945,7 @@ describe("per-client redaction across multiple connected apps", () => {
       )
       await new Promise((r) => setTimeout(r, 150))
 
-      const byTypeRes = await mcpRequest(mcpPort, {
-        jsonrpc: "2.0",
-        method: "resources/read",
-        id: 102,
-        params: { uri: "reactotron://timeline/asyncStorage.mutation" },
-      })
-      const byTypeText = parseSSE(byTypeRes.body).result.contents[0].text
+      const byTypeText = await readResourceText(102, "reactotron://timeline/asyncStorage.mutation")
       expect(byTypeText).not.toContain("hunter2-secret")
       expect(byTypeText).not.toContain("plain-secret-key")
       const byTypeData = JSON.parse(byTypeText)
@@ -963,13 +955,7 @@ describe("per-client redaction across multiple connected apps", () => {
       expect(multiSetEvent.payload.data.pairs[0]).toEqual(["user_api_key", "[REDACTED]"])
       expect(multiSetEvent.payload.data.pairs[1]).toEqual(["theme", "dark"])
 
-      const timelineRes = await mcpRequest(mcpPort, {
-        jsonrpc: "2.0",
-        method: "resources/read",
-        id: 103,
-        params: { uri: "reactotron://timeline" },
-      })
-      const timelineText = parseSSE(timelineRes.body).result.contents[0].text
+      const timelineText = await readResourceText(103, "reactotron://timeline")
       expect(timelineText).not.toContain("hunter2-secret")
       expect(timelineText).not.toContain("plain-secret-key")
     } finally {
@@ -978,7 +964,7 @@ describe("per-client redaction across multiple connected apps", () => {
   })
 
   test("applies statePathPatterns in timeline_by_type and state/subscriptions", async () => {
-    const app = await connectAppWithConfig(relayPort, "PathApp", {
+    const app = await connectMockApp(relayPort, "PathApp", {
       additionalRules: { statePathPatterns: ["auth.tokens.*", "config.apiSecret"] },
     })
     try {
@@ -1007,37 +993,19 @@ describe("per-client redaction across multiple connected apps", () => {
       )
       await new Promise((r) => setTimeout(r, 150))
 
-      const respRes = await mcpRequest(mcpPort, {
-        jsonrpc: "2.0",
-        method: "resources/read",
-        id: 104,
-        params: { uri: "reactotron://timeline/state.values.response" },
-      })
-      const respText = parseSSE(respRes.body).result.contents[0].text
+      const respText = await readResourceText(104, "reactotron://timeline/state.values.response")
       expect(respText).not.toContain("secret-access-val")
       const respData = JSON.parse(respText)
       expect(respData.events[0].payload.value.tokens.access).toBe("[REDACTED]")
       expect(respData.events[0].payload.value.ok).toBe(true)
 
-      const changeRes = await mcpRequest(mcpPort, {
-        jsonrpc: "2.0",
-        method: "resources/read",
-        id: 105,
-        params: { uri: "reactotron://timeline/state.values.change" },
-      })
-      const changeText = parseSSE(changeRes.body).result.contents[0].text
+      const changeText = await readResourceText(105, "reactotron://timeline/state.values.change")
       expect(changeText).not.toContain("sub-access-val")
       expect(changeText).not.toContain("sub-refresh-val")
       expect(changeText).not.toContain("sub-api-secret")
       expect(changeText).toContain("dark")
 
-      const subRes = await mcpRequest(mcpPort, {
-        jsonrpc: "2.0",
-        method: "resources/read",
-        id: 106,
-        params: { uri: "reactotron://state/subscriptions" },
-      })
-      const subText = parseSSE(subRes.body).result.contents[0].text
+      const subText = await readResourceText(106, "reactotron://state/subscriptions")
       expect(subText).not.toContain("sub-access-val")
       expect(subText).not.toContain("sub-refresh-val")
       expect(subText).not.toContain("sub-api-secret")
@@ -1048,7 +1016,7 @@ describe("per-client redaction across multiple connected apps", () => {
   })
 
   test("preserves pathSegments/iterablePaths and redacts whole-store '*' state.values.change entries", async () => {
-    const app = await connectAppWithConfig(relayPort, "Pr1635App", {
+    const app = await connectMockApp(relayPort, "Pr1635App", {
       additionalRules: { statePathPatterns: ["auth.tokens.*"] },
     })
     try {
@@ -1069,13 +1037,7 @@ describe("per-client redaction across multiple connected apps", () => {
       )
       await new Promise((r) => setTimeout(r, 150))
 
-      const subRes = await mcpRequest(mcpPort, {
-        jsonrpc: "2.0",
-        method: "resources/read",
-        id: 107,
-        params: { uri: "reactotron://state/subscriptions" },
-      })
-      const subText = parseSSE(subRes.body).result.contents[0].text
+      const subText = await readResourceText(107, "reactotron://state/subscriptions")
       expect(subText).not.toContain("whole-store-secret")
       const subData = JSON.parse(subText)
       expect(subData.changes[0].changes[0].value.auth.tokens.access).toBe("[REDACTED]")
@@ -1124,33 +1086,15 @@ describe("tools with full 500-event commandBuffer", () => {
       }
       await new Promise((r) => setTimeout(r, 300))
 
-      const dispatchRes = await mcpRequest(mcpPort, {
-        jsonrpc: "2.0",
-        method: "tools/call",
-        id: 201,
-        params: { name: "dispatch_action", arguments: { actionType: "counter/inc" } },
-      })
-      const dispatchData = JSON.parse(parseSSE(dispatchRes.body).result.content[0].text)
+      const dispatchData = await callTool(201, "dispatch_action", { actionType: "counter/inc" })
       expect(dispatchData.confirmed).toBe(true)
 
-      const stateRes = await mcpRequest(mcpPort, {
-        jsonrpc: "2.0",
-        method: "tools/call",
-        id: 202,
-        params: { name: "request_state", arguments: { path: "counter" } },
-      })
-      const stateData = JSON.parse(parseSSE(stateRes.body).result.content[0].text)
+      const stateData = await callTool(202, "request_state", { path: "counter" })
       expect(stateData.status).toBe("success")
       expect(stateData.state.count).toBe(42)
       expect(stateData.state.password).toBe("[REDACTED]")
 
-      const keysRes = await mcpRequest(mcpPort, {
-        jsonrpc: "2.0",
-        method: "tools/call",
-        id: 203,
-        params: { name: "request_state_keys", arguments: { path: "" } },
-      })
-      const keysData = JSON.parse(parseSSE(keysRes.body).result.content[0].text)
+      const keysData = await callTool(203, "request_state_keys", { path: "" })
       expect(keysData.status).toBe("success")
       expect(keysData.keys).toEqual(["count", "password"])
     } finally {
@@ -1175,13 +1119,7 @@ describe("tools with full 500-event commandBuffer", () => {
       )
       await new Promise((r) => setTimeout(r, 100))
 
-      const res = await mcpRequest(mcpPort, {
-        jsonrpc: "2.0",
-        method: "tools/call",
-        id: 204,
-        params: { name: "list_custom_commands", arguments: {} },
-      })
-      const data = JSON.parse(parseSSE(res.body).result.content[0].text)
+      const data = await callTool(204, "list_custom_commands", {})
       expect(data.status).toBe("success")
       expect(data.commands[0].args).toEqual([
         { name: "userId", type: "string", placeholder: "user-123" },
@@ -1204,25 +1142,8 @@ describe("tools with full 500-event commandBuffer", () => {
   })
 
   test("request_state ignores unrelated state.values.response for a different path", async () => {
-    const app = await new Promise<WebSocket>((resolve) => {
-      const ws = new WebSocket(`ws://localhost:${relayPort}`)
-      ws.on("open", () => {
-        ws.send(
-          JSON.stringify({
-            type: "client.intro",
-            payload: {
-              name: "StatePathApp",
-              platform: "ios",
-              platformVersion: "17.0",
-              clientId: "StatePathApp-ios-test",
-              mcpRedaction: {
-                additionalRules: { statePathPatterns: ["auth.tokens.*"] },
-              },
-            },
-          })
-        )
-        setTimeout(() => resolve(ws), 100)
-      })
+    const app = await connectMockApp(relayPort, "StatePathApp", {
+      additionalRules: { statePathPatterns: ["auth.tokens.*"] },
     })
     try {
       app.on("message", (raw: Buffer | string) => {
@@ -1253,13 +1174,7 @@ describe("tools with full 500-event commandBuffer", () => {
         }
       })
 
-      const res = await mcpRequest(mcpPort, {
-        jsonrpc: "2.0",
-        method: "tools/call",
-        id: 205,
-        params: { name: "request_state", arguments: { path: "ui" } },
-      })
-      const data = JSON.parse(parseSSE(res.body).result.content[0].text)
+      const data = await callTool(205, "request_state", { path: "ui" })
       expect(data.status).toBe("success")
       expect(data.state).toEqual({ theme: "dark" })
       expect(JSON.stringify(data)).not.toContain("must-not-leak-under-ui-path")
@@ -1269,25 +1184,8 @@ describe("tools with full 500-event commandBuffer", () => {
   })
 
   test("subscriptions resource does not spread masked payload string into character fields", async () => {
-    const app = await new Promise<WebSocket>((resolve) => {
-      const ws = new WebSocket(`ws://localhost:${relayPort}`)
-      ws.on("open", () => {
-        ws.send(
-          JSON.stringify({
-            type: "client.intro",
-            payload: {
-              name: "MaskedSubApp",
-              platform: "ios",
-              platformVersion: "17.0",
-              clientId: "MaskedSubApp-ios-test",
-              mcpRedaction: {
-                additionalRules: { sensitiveKeys: ["payload"] },
-              },
-            },
-          })
-        )
-        setTimeout(() => resolve(ws), 100)
-      })
+    const app = await connectMockApp(relayPort, "MaskedSubApp", {
+      additionalRules: { sensitiveKeys: ["payload"] },
     })
     try {
       app.send(
@@ -1300,13 +1198,7 @@ describe("tools with full 500-event commandBuffer", () => {
       )
       await new Promise((r) => setTimeout(r, 150))
 
-      const res = await mcpRequest(mcpPort, {
-        jsonrpc: "2.0",
-        method: "resources/read",
-        id: 206,
-        params: { uri: "reactotron://state/subscriptions" },
-      })
-      const data = JSON.parse(parseSSE(res.body).result.contents[0].text)
+      const data = JSON.parse(await readResourceText(206, "reactotron://state/subscriptions"))
       expect(data.changes).toHaveLength(1)
       expect(data.changes[0].payload).toBe("[REDACTED]")
       expect(data.changes[0]["0"]).toBeUndefined()
@@ -1316,25 +1208,8 @@ describe("tools with full 500-event commandBuffer", () => {
   })
 
   test("request_state_keys returns [REDACTED] instead of empty list when payload is masked", async () => {
-    const app = await new Promise<WebSocket>((resolve) => {
-      const ws = new WebSocket(`ws://localhost:${relayPort}`)
-      ws.on("open", () => {
-        ws.send(
-          JSON.stringify({
-            type: "client.intro",
-            payload: {
-              name: "MaskedKeysApp",
-              platform: "ios",
-              platformVersion: "17.0",
-              clientId: "MaskedKeysApp-ios-test",
-              mcpRedaction: {
-                additionalRules: { sensitiveKeys: ["payload"] },
-              },
-            },
-          })
-        )
-        setTimeout(() => resolve(ws), 100)
-      })
+    const app = await connectMockApp(relayPort, "MaskedKeysApp", {
+      additionalRules: { sensitiveKeys: ["payload"] },
     })
     try {
       app.on("message", (raw: Buffer | string) => {
@@ -1353,13 +1228,7 @@ describe("tools with full 500-event commandBuffer", () => {
         }
       })
 
-      const res = await mcpRequest(mcpPort, {
-        jsonrpc: "2.0",
-        method: "tools/call",
-        id: 207,
-        params: { name: "request_state_keys", arguments: { path: "vault" } },
-      })
-      const data = JSON.parse(parseSSE(res.body).result.content[0].text)
+      const data = await callTool(207, "request_state_keys", { path: "vault" })
       expect(data.status).toBe("success")
       expect(data.path).toBe("vault")
       expect(data.keys).toBe("[REDACTED]")

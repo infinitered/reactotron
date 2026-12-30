@@ -265,14 +265,15 @@ export function createRedactor(
 
   function parsedFor(clientId?: string, connectionId?: number): ParsedRules | null {
     const key = connectionId ?? clientId ?? NO_CLIENT
-    if (cache.has(key)) return cache.get(key)!
+    const cached = cache.get(key)
+    if (cached !== undefined) return cached
     const rules = rulesFor(clientId, connectionId)
     const parsed = rules ? parseRules(rules) : null
     cache.set(key, parsed)
     return parsed
   }
 
-  const redactor: Redactor = {
+  return {
     redact(data, clientId, connectionId) {
       const parsed = parsedFor(clientId, connectionId)
       return parsed ? redactWithParsed(data, parsed) : data
@@ -283,8 +284,7 @@ export function createRedactor(
     },
     redactAsyncStorage(data, clientId, connectionId) {
       const parsed = parsedFor(clientId, connectionId)
-      if (!parsed) return data
-      return redactWithParsed(redactAsyncStorageWithParsed(data, parsed), parsed)
+      return parsed ? redactAsyncStorageMutation(data, parsed) : data
     },
     redactCommand(cmd) {
       const parsed = parsedFor(cmd.clientId, cmd.connectionId)
@@ -296,16 +296,13 @@ export function createRedactor(
         return { ...cmd, diff, payload: REDACTED } as Command
       }
 
-      const payload = cmd.payload as any
-      const redactedPayload = redactWithParsed(payload, parsed) as any
+      const payload = cmd.payload
+      const redactedPayload = redactWithParsed(payload, parsed)
 
       if (isObject(payload) && isObject(redactedPayload)) {
         if (cmd.type === "asyncStorage.mutation") {
           if ("data" in payload && redactedPayload.data !== REDACTED) {
-            redactedPayload.data = redactWithParsed(
-              redactAsyncStorageWithParsed(payload.data, parsed),
-              parsed
-            )
+            redactedPayload.data = redactAsyncStorageMutation(payload.data, parsed)
           }
         } else if (cmd.type === "state.values.response") {
           reanchorField(payload, redactedPayload, "value", normalizeStatePath(payload.path), parsed)
@@ -354,8 +351,6 @@ export function createRedactor(
       return { ...cmd, diff, payload: redactedPayload } as Command
     },
   }
-
-  return redactor
 }
 
 /** Copy the usable rules. An app's rules arrive over the wire, so they can have any shape. */
@@ -466,14 +461,6 @@ function redactWithParsed(data: unknown, parsed: ParsedRules, currentPath = ""):
 function redactValue(data: unknown, ctx: RedactionContext, currentPath: string): unknown {
   if (data === null || data === undefined) return data
 
-  if (
-    currentPath &&
-    ctx.parsed.trackPaths &&
-    matchesStatePath(currentPath, ctx.parsed.statePathPatterns)
-  ) {
-    return REDACTED
-  }
-
   if (typeof data === "string") {
     return redactStringValue(data, ctx)
   }
@@ -488,6 +475,9 @@ function redactValue(data: unknown, ctx: RedactionContext, currentPath: string):
     const isPairList = data.every((item) => Array.isArray(item) && item.length === 2)
     const items = data.map((item, i) => {
       const itemPath = ctx.parsed.trackPaths ? joinPath(currentPath, String(i)) : ""
+      if (item != null && itemPath && matchesStatePath(itemPath, ctx.parsed.statePathPatterns)) {
+        return REDACTED
+      }
       const redacted = redactValue(item, ctx, itemPath)
       if (isPairList && Array.isArray(redacted) && isRedactedKey(item[0], ctx, currentPath)) {
         redacted[1] = REDACTED
@@ -534,16 +524,10 @@ function redactObject(
       continue
     }
 
-    if (trackPaths) {
-      const childPath = currentPath ? `${currentPath}.${key}` : key
-      if (matchesStatePath(childPath, ctx.parsed.statePathPatterns)) {
-        result[key] = REDACTED
-        continue
-      }
-      result[key] = redactValue(value, ctx, childPath)
-    } else {
-      result[key] = redactValue(value, ctx, "")
-    }
+    const childPath = trackPaths ? joinPath(currentPath, key) : ""
+    result[key] = trackPaths && matchesStatePath(childPath, ctx.parsed.statePathPatterns)
+      ? REDACTED
+      : redactValue(value, ctx, childPath)
   }
 
   ctx.seen.delete(obj)
@@ -699,6 +683,10 @@ function storageKeyIsSensitive(storageKey: string, sensitiveKeysLower: Set<strin
 export function redactAsyncStorageData(data: unknown, rules: McpRedactionRules): unknown {
   if (data === null || data === undefined) return data
   return redactAsyncStorageWithParsed(data, parseRules(rules))
+}
+
+function redactAsyncStorageMutation(data: unknown, parsed: ParsedRules): unknown {
+  return redactWithParsed(redactAsyncStorageWithParsed(data, parsed), parsed)
 }
 
 function redactAsyncStorageWithParsed(data: unknown, parsed: ParsedRules): unknown {
