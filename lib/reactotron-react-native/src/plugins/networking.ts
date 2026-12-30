@@ -51,13 +51,18 @@ function tryDecodeURIComponent(value: string): string {
 }
 
 function parseQueryParams(url: string) {
-  const queryParamIdx = url ? url.indexOf("?") : -1
+  if (!url) return null
+  const hashIdx = url.indexOf("#")
+  const withoutHash = hashIdx === -1 ? url : url.slice(0, hashIdx)
+  const queryParamIdx = withoutHash.indexOf("?")
   if (queryParamIdx === -1) return null
 
   const params: Record<string, string> = {}
-  for (const pair of url.slice(queryParamIdx + 1).split("&")) {
-    const [key, value] = pair.split("=")
-    if (key && value !== undefined) {
+  for (const pair of withoutHash.slice(queryParamIdx + 1).split("&")) {
+    const eqIdx = pair.indexOf("=")
+    if (eqIdx > 0) {
+      const key = pair.slice(0, eqIdx)
+      const value = pair.slice(eqIdx + 1)
       params[key] = tryDecodeURIComponent(value.replace(/\+/g, " "))
     }
   }
@@ -149,7 +154,7 @@ const networking =
             // all i am saying, is give JSON a chance...
             body = JSON.parse(responseBodyText)
           } catch (boom) {
-            body = response
+            body = responseBodyText
           }
         }
         const tronResponse = {

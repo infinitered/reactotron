@@ -321,4 +321,18 @@ describe("FetchInterceptor", () => {
     expect(data).toBe("from-init")
     expect(readBody).toBeNull()
   })
+
+  it("prefers init.method over Request.method", async () => {
+    const response = makeResponse(200, {})
+    globalThis.fetch = makeExpoFetch(() => Promise.resolve(response))
+    const open = jest.fn()
+    FetchInterceptor.setOpenCallback(open)
+    FetchInterceptor.enableInterception()
+
+    const request = new Request("https://example.com/req", { method: "GET" })
+    await (globalThis.fetch as any)(request, { method: "post" })
+
+    const [method] = open.mock.calls[0]
+    expect(method).toBe("POST")
+  })
 })
