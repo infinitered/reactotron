@@ -1267,4 +1267,51 @@ describe("tools with full 500-event commandBuffer", () => {
       app.close()
     }
   })
+
+  test("subscriptions resource does not spread masked payload string into character fields", async () => {
+    const app = await new Promise<WebSocket>((resolve) => {
+      const ws = new WebSocket(`ws://localhost:${relayPort}`)
+      ws.on("open", () => {
+        ws.send(
+          JSON.stringify({
+            type: "client.intro",
+            payload: {
+              name: "MaskedSubApp",
+              platform: "ios",
+              platformVersion: "17.0",
+              clientId: "MaskedSubApp-ios-test",
+              mcpRedaction: {
+                additionalRules: { sensitiveKeys: ["payload"] },
+              },
+            },
+          })
+        )
+        setTimeout(() => resolve(ws), 100)
+      })
+    })
+    try {
+      app.send(
+        JSON.stringify({
+          type: "state.values.change",
+          payload: {
+            changes: [{ path: "user", value: { name: "Alice" } }],
+          },
+        })
+      )
+      await new Promise((r) => setTimeout(r, 150))
+
+      const res = await mcpRequest(mcpPort, {
+        jsonrpc: "2.0",
+        method: "resources/read",
+        id: 206,
+        params: { uri: "reactotron://state/subscriptions" },
+      })
+      const data = JSON.parse(parseSSE(res.body).result.contents[0].text)
+      expect(data.changes).toHaveLength(1)
+      expect(data.changes[0].payload).toBe("[REDACTED]")
+      expect(data.changes[0]["0"]).toBeUndefined()
+    } finally {
+      app.close()
+    }
+  })
 })
