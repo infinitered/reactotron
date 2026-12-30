@@ -5,7 +5,16 @@ import { CommandType, type Command } from "reactotron-core-contract"
 import { ReactotronContext, StateContext } from "reactotron-core-ui"
 import { ipcRenderer } from "electron"
 
+import StandaloneContext from "../../contexts/Standalone"
 import Subscriptions from "./Subscriptions"
+
+jest.mock("../../contexts/Standalone", () => {
+  const React = require("react")
+  return {
+    __esModule: true,
+    default: React.createContext({ selectedConnection: null }),
+  }
+})
 
 jest.mock("electron", () => ({ ipcRenderer: { send: jest.fn() } }))
 
@@ -54,35 +63,45 @@ const commands: Pick<Command<"state.values.change">, "type" | "payload">[] = [
 function TestSubscriptions({
   initialSubscriptions = ["missing", "present"],
   receivedCommands = commands,
+  selectedConnection = null,
 }: {
   initialSubscriptions?: string[]
   receivedCommands?: typeof commands
+  selectedConnection?: { subscribedPaths?: string[] } | null
 }) {
   const [subscriptions, setSubscriptions] = useState(initialSubscriptions)
 
   return (
     <ThemeProvider theme={{ line: "", tag: "", foreground: "" }}>
-      <ReactotronContext.Provider
+      <StandaloneContext.Provider
         value={
           {
-            commands: receivedCommands,
-            openSubscriptionModal: jest.fn(),
-          } as unknown as React.ContextType<typeof ReactotronContext>
+            selectedConnection,
+          } as unknown as React.ContextType<typeof StandaloneContext>
         }
       >
-        <StateContext.Provider
+        <ReactotronContext.Provider
           value={
             {
-              subscriptions,
-              removeSubscription: (path: string) =>
-                setSubscriptions((paths) => paths.filter((p) => p !== path)),
-              clearSubscriptions: () => setSubscriptions([]),
-            } as React.ContextType<typeof StateContext>
+              commands: receivedCommands,
+              openSubscriptionModal: jest.fn(),
+            } as unknown as React.ContextType<typeof ReactotronContext>
           }
         >
-          <Subscriptions />
-        </StateContext.Provider>
-      </ReactotronContext.Provider>
+          <StateContext.Provider
+            value={
+              {
+                subscriptions,
+                removeSubscription: (path: string) =>
+                  setSubscriptions((paths) => paths.filter((p) => p !== path)),
+                clearSubscriptions: () => setSubscriptions([]),
+              } as React.ContextType<typeof StateContext>
+            }
+          >
+            <Subscriptions />
+          </StateContext.Provider>
+        </ReactotronContext.Provider>
+      </StandaloneContext.Provider>
     </ThemeProvider>
   )
 }
@@ -283,6 +302,115 @@ it.each([
   expect(ipcRenderer.send).toHaveBeenCalledWith("subscription-copy-menu", {
     path,
     value: "Reactotron",
+    x: 0,
+    y: 0,
+  })
+})
+
+it("keeps Copy Path enabled on duplicate rows when all rows are accounted for by unambiguous subscriptions", () => {
+  render(
+    <TestSubscriptions
+      initialSubscriptions={["repo.*", "repo.release.*", "repo.release.name"]}
+      receivedCommands={[
+        {
+          type: CommandType.StateValuesChange,
+          payload: {
+            changes: [
+              { path: "repo.release", value: { name: "Reactotron" } },
+              { path: "repo.release.name", value: "Reactotron" },
+              { path: "repo.release.name", value: "Reactotron" },
+            ],
+          },
+        },
+      ]}
+    />
+  )
+
+  const rows = screen.getAllByText("repo.release.name")
+  expect(rows).toHaveLength(2)
+
+  rows.forEach((row) => {
+    fireEvent.contextMenu(row)
+    expect(ipcRenderer.send).toHaveBeenLastCalledWith("subscription-copy-menu", {
+      path: "repo.release.name",
+      value: "Reactotron",
+      x: 0,
+      y: 0,
+    })
+  })
+})
+
+it("disables Copy Path when a literal-dot collision adds an extra row alongside valid duplicate rows", () => {
+  render(
+    <TestSubscriptions
+      initialSubscriptions={["repo.*", "repo.release.*", "repo.release.name"]}
+      receivedCommands={[
+        {
+          type: CommandType.StateValuesChange,
+          payload: {
+            changes: [
+              { path: "repo.release", value: { name: "Reactotron" } },
+              { path: "repo.release.name", value: "Collision" },
+              { path: "repo.release.name", value: "Reactotron" },
+              { path: "repo.release.name", value: "Reactotron" },
+            ],
+          },
+        },
+      ]}
+    />
+  )
+
+  const rows = screen.getAllByText("repo.release.name")
+  expect(rows).toHaveLength(3)
+
+  fireEvent.contextMenu(rows[0])
+  expect(ipcRenderer.send).toHaveBeenLastCalledWith("subscription-copy-menu", {
+    path: null,
+    value: "Collision",
+    x: 0,
+    y: 0,
+  })
+
+  fireEvent.contextMenu(rows[1])
+  expect(ipcRenderer.send).toHaveBeenLastCalledWith("subscription-copy-menu", {
+    path: null,
+    value: "Reactotron",
+    x: 0,
+    y: 0,
+  })
+})
+
+it("uses connection subscribedPaths from StandaloneContext to disable Copy Path on MCP wildcard literal-dot keys", () => {
+  render(
+    <TestSubscriptions
+      initialSubscriptions={[]}
+      selectedConnection={{ subscribedPaths: ["cache.*"] }}
+      receivedCommands={[
+        {
+          type: CommandType.StateValuesChange,
+          payload: {
+            changes: [
+              { path: "cache.example.com", value: "cached" },
+              { path: "cache.status", value: "ok" },
+            ],
+          },
+        },
+      ]}
+    />
+  )
+
+  fireEvent.contextMenu(screen.getByText("cache.example.com"))
+  expect(ipcRenderer.send).toHaveBeenLastCalledWith("subscription-copy-menu", {
+    path: null,
+    value: "cached",
+    x: 0,
+    y: 0,
+  })
+
+  fireEvent.contextMenu(screen.getByText("cache.status"))
+  expect(ipcRenderer.send).toHaveBeenLastCalledWith("subscription-copy-menu", {
+    path: "cache.status",
+    value: "ok",
     x: 0,
     y: 0,
   })

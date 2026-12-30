@@ -13,6 +13,7 @@ import { getApplicationKeyMap } from "react-hotkeys"
 import { ipcRenderer } from "electron"
 
 import type { SubscriptionCopyMenuOptions } from "../../../main/menu"
+import StandaloneContext from "../../contexts/Standalone"
 
 // Move this out of this page. We are just hacking around this for now
 import { KeybindKeys, getPlatformSequence } from "../help/components/Keybind"
@@ -110,6 +111,7 @@ function copyMenuProps(path: string | null, value: unknown) {
 function Subscriptions() {
   const { commands, openSubscriptionModal } = useContext(ReactotronContext)
   const { subscriptions, removeSubscription, clearSubscriptions } = useContext(StateContext)
+  const { selectedConnection } = useContext(StandaloneContext)
   const [dismissed, setDismissed] = useState<{ command: Command | undefined; paths: string[] }>()
 
   // Get setup to show the right keybind!
@@ -125,7 +127,8 @@ function Subscriptions() {
   const changes = latestChange?.payload.changes ?? []
   const dismissedPaths = dismissed && dismissed.command === latestChange ? dismissed.paths : []
   const subscriptionValues = changes.filter(({ path }) => !dismissedPaths.includes(path))
-  const wildcardPrefixes = subscriptions
+  const activeSubscriptions = selectedConnection?.subscribedPaths ?? subscriptions
+  const wildcardPrefixes = activeSubscriptions
     .filter((path) => path.endsWith(".*"))
     .map((path) => path.slice(0, -1))
     .sort((a, b) => a.length - b.length)
@@ -192,14 +195,16 @@ function Subscriptions() {
                 (prefix) => path.startsWith(prefix) && path.indexOf(".", prefix.length) !== -1
               )
             const wildcardForParent = `${path.slice(0, path.lastIndexOf("."))}.*`
+            const unambiguousRows =
+              Number(activeSubscriptions.includes(path)) +
+              Number(
+                activeSubscriptions.includes(wildcardForParent) &&
+                  Boolean(broadWildcard && hasReportedChild(changes, broadWildcard, path))
+              )
             const ambiguousPrefix =
-              broadWildcard &&
-              (changes.some((change) => change !== subscription && change.path === path) ||
-                (!subscriptions.includes(path) &&
-                  !(
-                    subscriptions.includes(wildcardForParent) &&
-                    hasReportedChild(changes, broadWildcard, path)
-                  )))
+              Boolean(broadWildcard) &&
+              (unambiguousRows === 0 ||
+                changes.filter((change) => change.path === path).length > unambiguousRows)
             const prefix =
               ambiguousPrefix || subscription.pathSegments?.some((key) => key.includes("."))
                 ? null

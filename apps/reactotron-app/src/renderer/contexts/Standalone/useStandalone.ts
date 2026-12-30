@@ -11,6 +11,7 @@ export enum ActionTypes {
   ChangeSelectedClientId = "CHANGE_SELECTED_CLIENT_ID",
   AddCommandHandler = "ADD_COMMAND_HANDLER",
   PortUnavailable = "PORT_UNAVAILABLE",
+  SubscriptionsSent = "SUBSCRIPTIONS_SENT",
 }
 
 export type ServerStatus = "stopped" | "portUnavailable" | "started"
@@ -32,6 +33,7 @@ export interface Connection extends ReactotronConnection {
   // Stuff that reactotron adds
   commands: any[]
   connected: boolean
+  subscribedPaths?: string[]
 }
 
 interface State {
@@ -40,6 +42,7 @@ interface State {
   selectedClientId: string
   orphanedCommands: any[] // Command[]
   commandListeners: ((command: any) => void)[] // ((command: Command) => void)[]
+  broadcastSubscribedPaths?: string[]
 }
 
 type Action =
@@ -54,6 +57,7 @@ type Action =
   | { type: ActionTypes.ClearConnectionCommands }
   | { type: ActionTypes.AddCommandHandler; payload: (command: any) => void }
   | { type: ActionTypes.PortUnavailable; payload: undefined }
+  | { type: ActionTypes.SubscriptionsSent; payload: { paths: string[]; clientId?: string } }
 
 export function reducer(state: State, action: Action) {
   switch (action.type) {
@@ -81,6 +85,10 @@ export function reducer(state: State, action: Action) {
           }
 
           draftState.connections.push(existingConnection)
+        }
+
+        if (draftState.broadcastSubscribedPaths !== undefined) {
+          existingConnection.subscribedPaths = [...draftState.broadcastSubscribedPaths]
         }
 
         if (draftState.orphanedCommands.length > 0) {
@@ -175,6 +183,25 @@ export function reducer(state: State, action: Action) {
         console.error("Port unavailable!")
         draftState.serverStatus = "portUnavailable"
       })
+    case ActionTypes.SubscriptionsSent:
+      return produce(state, (draftState) => {
+        const { paths, clientId } = action.payload
+
+        if (!clientId) {
+          draftState.broadcastSubscribedPaths = [...paths]
+          draftState.connections.forEach((connection) => {
+            if (connection.connected) {
+              connection.subscribedPaths = [...paths]
+            }
+          })
+          return
+        }
+
+        const connection = draftState.connections.find((c) => c.clientId === clientId)
+        if (connection) {
+          connection.subscribedPaths = [...paths]
+        }
+      })
     default:
       return state
   }
@@ -240,6 +267,10 @@ function useStandalone() {
     dispatch({ type: ActionTypes.PortUnavailable, payload: undefined })
   }, [])
 
+  const subscriptionsSent = useCallback((paths: string[], clientId?: string) => {
+    dispatch({ type: ActionTypes.SubscriptionsSent, payload: { paths, clientId } })
+  }, [])
+
   return {
     ...state,
     selectedConnection: state.connections.find((c) => c.clientId === state.selectedClientId),
@@ -252,6 +283,7 @@ function useStandalone() {
     clearSelectedConnectionCommands,
     addCommandListener,
     portUnavailable,
+    subscriptionsSent,
   }
 }
 

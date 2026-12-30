@@ -72,10 +72,18 @@ const Provider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     connectionDisconnected,
     addCommandListener,
     portUnavailable,
+    subscriptionsSent,
   } = useStandalone()
 
   useEffect(() => {
     reactotronServer.current = createServer({ port: config.get("serverPort") as number })
+    const originalSend = reactotronServer.current.send
+    reactotronServer.current.send = (type, payload, clientId?) => {
+      if (type === "state.values.subscribe" && Array.isArray(payload?.paths)) {
+        subscriptionsSent(payload.paths, clientId)
+      }
+      return originalSend(type, payload, clientId)
+    }
 
     reactotronServer.current.on("start", serverStarted)
     reactotronServer.current.on("stop", serverStopped)
@@ -98,6 +106,7 @@ const Provider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     commandReceived,
     connectionDisconnected,
     portUnavailable,
+    subscriptionsSent,
   ])
 
   const mcpServerRef = useRef<ReactotronMcpServer>(null)
