@@ -221,5 +221,31 @@ describe("createSubscriptionHandler", () => {
 
       expect(mockReactotron.stateValuesChange).toHaveBeenCalled()
     })
+
+    it("should not throw when a parent of a subscribed value becomes null", () => {
+      const mockReactotron = {
+        reduxStore: {
+          getState: jest.fn().mockReturnValue({ session: { user: { name: "Ada" } } }),
+          subscribe: jest.fn(),
+        },
+        stateValuesChange: jest.fn(),
+      }
+
+      const handler = createSubscriptionHandler(mockReactotron, () => {})
+
+      handler.setSubscriptions(["session.user.name"])
+      handler.sendSubscriptionsIfNeeded()
+
+      expect(mockReactotron.stateValuesChange).toHaveBeenLastCalledWith([
+        { path: "session.user.name", value: "Ada" },
+      ])
+
+      mockReactotron.reduxStore.getState.mockReturnValue({ session: { user: null } })
+      handler.sendSubscriptionsIfNeeded()
+
+      expect(mockReactotron.stateValuesChange).toHaveBeenLastCalledWith([
+        { path: "session.user.name", value: undefined },
+      ])
+    })
   })
 })

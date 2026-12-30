@@ -72,4 +72,22 @@ describe("pathObject", () => {
 
     expect(pathedObj).toEqual(undefined)
   })
+
+  it("should return undefined if a parent of the path is null", () => {
+    const obj = { session: { user: null } }
+    const path = "session.user.name"
+
+    const pathedObj = pathObject(path, obj)
+
+    expect(pathedObj).toEqual(undefined)
+  })
+
+  it("should return null if the value at the path is null", () => {
+    const obj = { session: { user: null } }
+    const path = "session.user"
+
+    const pathedObj = pathObject(path, obj)
+
+    expect(pathedObj).toEqual(null)
+  })
 })
