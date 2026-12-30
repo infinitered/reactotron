@@ -6,7 +6,13 @@ import type { Command } from "reactotron-core-contract"
 
 import { registerResources } from "./resources"
 import { registerTools } from "./tools"
-import { createRedactor, DEFAULT_SERVER_CONFIG, type McpRedactionServerConfig, type SeenConnection } from "./redaction"
+import {
+  createRedactor,
+  pruneSeenConnections,
+  DEFAULT_SERVER_CONFIG,
+  type McpRedactionServerConfig,
+  type SeenConnection,
+} from "./redaction"
 
 export interface ReactotronMcpServer {
   start(port?: number): Promise<void>
@@ -70,6 +76,7 @@ export function createMcpServer(
       commandBuffer.push(stripSubscriptionCopyMetadata(command))
       if (commandBuffer.length > BUFFER_SIZE) {
         commandBuffer.shift()
+        pruneSeenConnections(seenConnections, reactotronServer.connections, commandBuffer)
       }
     }
     reactotronServer.on("command", commandListener as any)
@@ -91,7 +98,12 @@ export function createMcpServer(
       { capabilities: { resources: {}, tools: {} } }
     )
     const config = serverRedactionConfig
-    const makeRedactor = () => createRedactor(reactotronServer, config, seenConnections)
+    const makeRedactor = () => {
+      if (seenConnections.size > reactotronServer.connections.length) {
+        pruneSeenConnections(seenConnections, reactotronServer.connections, commandBuffer)
+      }
+      return createRedactor(reactotronServer, config, seenConnections)
+    }
     registerResources(mcp, reactotronServer, commandBuffer, makeRedactor)
     registerTools(mcp, reactotronServer, commandBuffer, makeRedactor)
     return mcp

@@ -3,10 +3,12 @@ import {
   redactAsyncStorageData,
   resolveEffectiveRules,
   createRedactor,
+  pruneSeenConnections,
   DEFAULT_REDACTION_RULES,
   DEFAULT_SERVER_CONFIG,
   REDACTED,
   type McpRedactionServerConfig,
+  type SeenConnection,
 } from "../src/redaction"
 import type { McpRedactionRules, McpRedactionConfig } from "reactotron-core-contract"
 
@@ -1371,5 +1373,24 @@ describe("redactCommand() — state shapes anchored at their state path", () => 
         { value: { name: "Ada", password: REDACTED } },
       ])
     })
+  })
+})
+
+describe("pruneSeenConnections()", () => {
+  test("drops disconnected connections once their buffered events expire or buffer is cleared, while keeping active and still-referenced ones", () => {
+    const seen = new Map<number, SeenConnection>([
+      [1, { id: 1, clientId: "app-a" }],
+      [2, { id: 2, clientId: "app-a" }],
+      [3, { id: 3, clientId: "app-a" }],
+      [4, { id: 4, clientId: "app-b" }],
+    ])
+
+    // Only connection 3 is active; buffer still holds an event from connection 2 (app-a)
+    pruneSeenConnections(seen, [{ id: 3 }], [{ connectionId: 2 } as any])
+    expect([...seen.keys()]).toEqual([2, 3])
+
+    // Once the buffer is cleared, only active connection 3 remains
+    pruneSeenConnections(seen, [{ id: 3 }], [])
+    expect([...seen.keys()]).toEqual([3])
   })
 })

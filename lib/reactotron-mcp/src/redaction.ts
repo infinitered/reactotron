@@ -241,6 +241,38 @@ function redactMstArgs(action: Record<string, any>, parsed: ParsedRules): unknow
   })
 }
 
+/**
+ * Drop disconnected entries from `seenConnections` once no buffered command
+ * references them or an earlier connection of the same app.
+ */
+export function pruneSeenConnections(
+  seenConnections: Map<number, SeenConnection>,
+  activeConnections: ReadonlyArray<{ id: number }>,
+  commandBuffer: ReadonlyArray<Command>,
+): void {
+  const activeIds = new Set(activeConnections.map((c) => c.id))
+  const minBufferedIdByClient = new Map<string, number>()
+
+  for (const cmd of commandBuffer) {
+    const connId = (cmd as { connectionId?: number }).connectionId
+    if (connId === undefined) continue
+    const sender = seenConnections.get(connId)
+    if (!sender) continue
+    const prev = minBufferedIdByClient.get(sender.clientId)
+    if (prev === undefined || connId < prev) {
+      minBufferedIdByClient.set(sender.clientId, connId)
+    }
+  }
+
+  for (const [id, conn] of seenConnections) {
+    if (activeIds.has(id)) continue
+    const minId = minBufferedIdByClient.get(conn.clientId)
+    if (minId === undefined || id < minId) {
+      seenConnections.delete(id)
+    }
+  }
+}
+
 export function createRedactor(
   server: ReactotronServer,
   serverRedactionConfig: McpRedactionServerConfig,
