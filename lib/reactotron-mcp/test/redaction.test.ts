@@ -918,4 +918,30 @@ describe("redactCommand() — preserves configured sensitive-key masks", () => {
     const changeRes = valueOnlyRedactor.redactCommand(stateChangeCmd).payload as any
     expect(changeRes.changes[0].value).toBe(REDACTED)
   })
+
+  test("preserves Date instances on cmd.date and matches payload-relative statePathPatterns", () => {
+    const config: McpRedactionServerConfig = {
+      ...DEFAULT_SERVER_CONFIG,
+      defaults: {
+        ...DEFAULT_SERVER_CONFIG.defaults,
+        statePathPatterns: ["message.hiddenField"],
+      },
+    }
+    const redactor = createRedactor(mockServer(), config)
+    const now = new Date("2026-01-01T12:00:00.000Z")
+    const cmd = {
+      type: "log",
+      date: now,
+      payload: {
+        level: "debug",
+        message: { hiddenField: "secret-log-value", visible: "ok" },
+      },
+    } as any
+
+    const result = redactor.redactCommand(cmd) as any
+    expect(result.date).toBeInstanceOf(Date)
+    expect(result.date.toISOString()).toBe("2026-01-01T12:00:00.000Z")
+    expect(result.payload.message.hiddenField).toBe(REDACTED)
+    expect(result.payload.message.visible).toBe("ok")
+  })
 })

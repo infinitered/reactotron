@@ -163,18 +163,22 @@ export function createRedactor(
       const parsed = parsedFor(cmd.clientId)
       if (!parsed) return cmd
 
-      const redactedCmd = redactWithParsed(cmd, parsed) as Command
+      if (parsed.sensitiveKeysLower.has("payload")) {
+        return { ...cmd, payload: REDACTED } as Command
+      }
+
+      const redactedPayloadVal = redactWithParsed(cmd.payload, parsed)
       const payload = cmd.payload as Record<string, unknown> | null | undefined
       if (
         !payload ||
         typeof payload !== "object" ||
-        !redactedCmd.payload ||
-        typeof redactedCmd.payload !== "object"
+        !redactedPayloadVal ||
+        typeof redactedPayloadVal !== "object"
       ) {
-        return redactedCmd
+        return { ...cmd, payload: redactedPayloadVal } as Command
       }
 
-      const redactedPayload = redactedCmd.payload as Record<string, unknown>
+      const redactedPayload = redactedPayloadVal as Record<string, unknown>
 
       if (cmd.type === "asyncStorage.mutation") {
         if ("data" in payload && redactedPayload.data !== REDACTED) {
@@ -183,7 +187,7 @@ export function createRedactor(
             parsed
           )
         }
-        return redactedCmd
+        return { ...cmd, payload: redactedPayload } as Command
       }
 
       if (cmd.type === "state.values.response") {
@@ -191,7 +195,7 @@ export function createRedactor(
           const statePath = normalizeStatePath(payload.path)
           redactedPayload.value = redactWithParsed(payload.value, parsed, statePath)
         }
-        return redactedCmd
+        return { ...cmd, payload: redactedPayload } as Command
       }
 
       if (
@@ -219,10 +223,10 @@ export function createRedactor(
           }
           return redactedEntry
         })
-        return redactedCmd
+        return { ...cmd, payload: redactedPayload } as Command
       }
 
-      return redactedCmd
+      return { ...cmd, payload: redactedPayload } as Command
     },
   }
 
@@ -347,6 +351,7 @@ function redactValue(data: unknown, ctx: RedactionContext, currentPath: string):
   }
 
   if (typeof data !== "object") return data
+  if (data instanceof Date) return data
 
   if (Array.isArray(data)) {
     if (ctx.seen.has(data)) return [REDACTED]
