@@ -2,6 +2,12 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+### [4.1.2](https://github.com/infinitered/reactotron/compare/reactotron-app@4.1.1...reactotron-app@4.1.2) (2026-12-30)
+
+### Dependency Updates
+
+* `reactotron-core-server` updated to version `4.0.1`
+* `reactotron-core-ui` updated to version `3.1.2`
 ### [4.1.1](https://github.com/infinitered/reactotron/compare/reactotron-app@4.1.0...reactotron-app@4.1.1) (2026-12-29)
 
 ### Dependency Updates
