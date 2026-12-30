@@ -146,15 +146,19 @@ export function registerTools(
     const path = args.path ?? ""
     const responsePromise = waitForCommand(
       server,
-      (cmd) => cmd.type === "state.values.response" && cmd.clientId === clientId
+      (cmd) =>
+        cmd.type === "state.values.response" &&
+        cmd.clientId === clientId &&
+        ((cmd.payload as any)?.path ?? "") === path
     )
     server.send("state.values.request", { path }, clientId)
 
     const cmd = await responsePromise
     if (cmd) {
       const stateValue = cmd.payload?.value ?? cmd.payload
+      const replyPath = typeof (cmd.payload as any)?.path === "string" ? (cmd.payload as any).path : path
       const redactor = createRedactor(server, serverRedactionConfig)
-      const redactedState = redactor.redactState(stateValue, clientId, path)
+      const redactedState = redactor.redactState(stateValue, clientId, replyPath)
       return textResult(
         { status: "success", state: redactedState },
         "State response is too large. Use request_state with a more specific path (e.g. 'user.profile') to narrow the response. Use request_state_keys to explore the state shape."
@@ -181,7 +185,10 @@ export function registerTools(
     const path = args.path ?? ""
     const responsePromise = waitForCommand(
       server,
-      (cmd) => cmd.type === "state.keys.response" && cmd.clientId === clientId
+      (cmd) =>
+        cmd.type === "state.keys.response" &&
+        cmd.clientId === clientId &&
+        ((cmd.payload as any)?.path ?? "") === path
     )
     server.send("state.keys.request", { path }, clientId)
 

@@ -1202,4 +1202,69 @@ describe("tools with full 500-event commandBuffer", () => {
     expect(secondMcp.port).toBe(null)
     expect(listenersAfter).toBe(listenersBefore)
   })
+
+  test("request_state ignores unrelated state.values.response for a different path", async () => {
+    const app = await new Promise<WebSocket>((resolve) => {
+      const ws = new WebSocket(`ws://localhost:${relayPort}`)
+      ws.on("open", () => {
+        ws.send(
+          JSON.stringify({
+            type: "client.intro",
+            payload: {
+              name: "StatePathApp",
+              platform: "ios",
+              platformVersion: "17.0",
+              clientId: "StatePathApp-ios-test",
+              mcpRedaction: {
+                additionalRules: { statePathPatterns: ["auth.tokens.*"] },
+              },
+            },
+          })
+        )
+        setTimeout(() => resolve(ws), 100)
+      })
+    })
+    try {
+      app.on("message", (raw: Buffer | string) => {
+        const msg = JSON.parse(raw.toString())
+        if (msg.type === "state.values.request") {
+          // Unrelated reply for a protected path arrives first
+          app.send(
+            JSON.stringify({
+              type: "state.values.response",
+              payload: {
+                path: "auth.tokens",
+                value: { access: "must-not-leak-under-ui-path" },
+                valid: true,
+              },
+            })
+          )
+          // Matching reply arrives next
+          app.send(
+            JSON.stringify({
+              type: "state.values.response",
+              payload: {
+                path: msg.payload?.path ?? "",
+                value: { theme: "dark" },
+                valid: true,
+              },
+            })
+          )
+        }
+      })
+
+      const res = await mcpRequest(mcpPort, {
+        jsonrpc: "2.0",
+        method: "tools/call",
+        id: 205,
+        params: { name: "request_state", arguments: { path: "ui" } },
+      })
+      const data = JSON.parse(parseSSE(res.body).result.content[0].text)
+      expect(data.status).toBe("success")
+      expect(data.state).toEqual({ theme: "dark" })
+      expect(JSON.stringify(data)).not.toContain("must-not-leak-under-ui-path")
+    } finally {
+      app.close()
+    }
+  })
 })
