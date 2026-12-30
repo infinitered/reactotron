@@ -6,7 +6,7 @@ import { promises as fsPromises } from "fs"
 import { extname } from "path"
 
 import { MAX_RESPONSE_CHARS, safeSerialize } from "./serialization"
-import { createRedactor, isKeyList, type McpRedactionServerConfig } from "./redaction"
+import { createRedactor, isKeyList, type McpRedactionServerConfig, type SeenConnection } from "./redaction"
 
 /** Extract width/height from PNG or JPEG buffer */
 function getImageSize(buf: Buffer, ext: string): { width: number; height: number } | null {
@@ -94,7 +94,8 @@ export function registerTools(
   mcp: McpServer,
   server: ReactotronServer,
   commandBuffer: Command[],
-  serverRedactionConfig: McpRedactionServerConfig
+  serverRedactionConfig: McpRedactionServerConfig,
+  seenConnections: ReadonlyMap<number, SeenConnection>
 ) {
   mcp.registerTool("dispatch_action", {
     description: [
@@ -118,7 +119,7 @@ export function registerTools(
     )
     server.send("state.action.dispatch", { action }, clientId)
 
-    const redactor = createRedactor(server, serverRedactionConfig)
+    const redactor = createRedactor(server, serverRedactionConfig, seenConnections)
     const confirmed = (await confirmationPromise) !== null
     return textResult({
       status: "dispatched",
@@ -158,8 +159,8 @@ export function registerTools(
     const cmd = await responsePromise
     if (cmd) {
       const stateValue = cmd.payload?.value ?? cmd.payload
-      const redactor = createRedactor(server, serverRedactionConfig)
-      const redactedState = redactor.redactState(stateValue, clientId, path)
+      const redactor = createRedactor(server, serverRedactionConfig, seenConnections)
+      const redactedState = redactor.redactState(stateValue, clientId, path, cmd.connectionId)
       return textResult(
         { status: "success", state: redactedState },
         "State response is too large. Use request_state with a more specific path (e.g. 'user.profile') to narrow the response. Use request_state_keys to explore the state shape."
@@ -196,7 +197,7 @@ export function registerTools(
 
     const cmd = await responsePromise
     if (cmd) {
-      const redactor = createRedactor(server, serverRedactionConfig)
+      const redactor = createRedactor(server, serverRedactionConfig, seenConnections)
       const payload = redactor.redactCommand(cmd).payload as any
       if (typeof payload !== "object" || payload === null) {
         return textResult({ status: "success", path, keys: payload })
@@ -274,7 +275,7 @@ export function registerTools(
       return textResult({ status: "none", message: "No custom commands registered by the app." })
     }
 
-    const redactor = createRedactor(server, serverRedactionConfig)
+    const redactor = createRedactor(server, serverRedactionConfig, seenConnections)
     return textResult({ status: "success", commands: redactor.redact(commands, clientId) })
   })
 

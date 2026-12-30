@@ -345,6 +345,27 @@ describe("resolveEffectiveRules()", () => {
   })
 })
 
+describe("malformed client rules", () => {
+  const resolve = (additionalRules: unknown, removeRules?: unknown) =>
+    resolveEffectiveRules(
+      { ...DEFAULT_SERVER_CONFIG, allowClientRemoveRules: true },
+      { additionalRules, removeRules } as McpRedactionConfig
+    )!
+
+  test("a rule list that is a bare string counts as one rule", () => {
+    const { sensitiveKeys } = resolve({ sensitiveKeys: "pin" })
+    expect(sensitiveKeys).toEqual([...DEFAULT_REDACTION_RULES.sensitiveKeys!, "pin"])
+  })
+
+  test.each([[{}], [null], [true], [[null, {}, [], false]]])(
+    "a rule list of %j keeps the server defaults",
+    (list) => {
+      const rules = { sensitiveKeys: list, statePathPatterns: list, valuePatterns: list }
+      expect(resolve(rules, rules)).toEqual(DEFAULT_REDACTION_RULES)
+    }
+  )
+})
+
 describe("DEFAULT_REDACTION_RULES", () => {
   test("has expected default HTTP header names in sensitiveKeys", () => {
     const keys = DEFAULT_REDACTION_RULES.sensitiveKeys ?? []
@@ -557,6 +578,84 @@ describe("form-urlencoded body redaction", () => {
     // Key with +
     expect(redact("a+b=1&password=hunter2", rules))
       .toBe(`a+b=1&password=${REDACTED}`)
+  })
+})
+
+describe("parameter names and URL fragments", () => {
+  const rules: McpRedactionRules = { sensitiveKeys: ["password", "access_token", "credit card"] }
+
+  test.each([
+    ["https://x.test/?%70assword=pin&a=1", `https://x.test/?%70assword=${REDACTED}&a=1`],
+    ["a=1&ACCESS%5ftoken=pin", `a=1&ACCESS%5ftoken=${REDACTED}`],
+    ["a=1&credit+card=pin", `a=1&credit+card=${REDACTED}`],
+    ["%zz=1&password=pin", `%zz=1&password=${REDACTED}`],
+    ["https://x.test/cb#access_token=pin&a=1", `https://x.test/cb#access_token=${REDACTED}&a=1`],
+    ["https://x.test/cb?a=1#access%5Ftoken=pin", `https://x.test/cb?a=1#access%5Ftoken=${REDACTED}`],
+    ["https://x.test/#/cb?access_token=pin", `https://x.test/#/cb?access_token=${REDACTED}`],
+    ["https://x.test/?a=1#/cb?access_token=pin", `https://x.test/?a=1#/cb?access_token=${REDACTED}`],
+    ["https://x.test/#/access_token=pin&a=1", `https://x.test/#/access_token=${REDACTED}&a=1`],
+    ["#access_token=pin?pin#pin&a=1", `#access_token=${REDACTED}&a=1`],
+  ])("masks %s", (value, expected) => {
+    expect(redact(value, rules)).toBe(expected)
+  })
+
+  test("keeps masking what follows a delimiter inside a value", () => {
+    expect(redact("https://x.test/?password=pin?pin&a=1#top", rules)).toBe(
+      `https://x.test/?password=${REDACTED}&a=1#top`
+    )
+    expect(redact("password=pin#pin&a=1", rules)).toBe(`password=${REDACTED}&a=1`)
+    expect(redact("see #a=1 then https://x.test/?password=pin", rules)).toBe(
+      `see #a=1 then https://x.test/?password=${REDACTED}`
+    )
+  })
+
+  test.each([
+    "https://x.test/docs?page=1#top",
+    "https://x.test/%zz?%zz=1#access_token",
+    "Fixed #12: password reset & login",
+  ])("leaves %s alone", (value) => {
+    expect(redact(value, rules)).toBe(value)
+  })
+})
+
+describe("strings over the size limits", () => {
+  const rules: McpRedactionRules = { sensitiveKeys: ["password"], valuePatterns: ["tok-[0-9]+"] }
+  const pad = "x".repeat(1_000_001)
+
+  test.each([
+    ["an object", `{"password":"pin","pad":"${pad}"}`],
+    ["an object with whitespace", ` {\n  "password": "pin", "pad": "${pad}" }\n`],
+    ["an array of objects", `[{"password":"pin","pad":"${pad}"}]`],
+    ["a list of pairs", `[["password","pin"],["pad","${pad}"]]`],
+    ["an array that starts with a number", `[-1.5e3, {"password":"pin","pad":"${pad}"}]`],
+    ["an array that starts with a literal", `[null,{"password":"pin","pad":"${pad}"}]`],
+  ])("masks JSON: %s", (_, value) => {
+    expect(redact({ body: value }, rules)).toEqual({ body: REDACTED })
+  })
+
+  test("masks JSON when only state path patterns are set", () => {
+    const value = `{"vault":{"pin":"1234"},"pad":"${pad}"}`
+    expect(redact(value, { statePathPatterns: ["vault.*"] })).toBe(REDACTED)
+  })
+
+  test("masks only the sensitive fields of a form", () => {
+    expect(redact(`a=1&password=pin&pad=${pad}`, rules)).toBe(
+      `a=1&password=${REDACTED}&pad=${pad}`
+    )
+  })
+
+  test.each([
+    ["prose", `The setting x=5 was applied. ${pad}`],
+    ["a log that starts and ends with a bracket", `[info] started ${pad} [done]`],
+    ["a log that starts with a date", `[2024-01-01 12:00] started ${pad} [done]`],
+    ["text in braces", `{this is not json ${pad}}`],
+    ["base64 with padding", `${pad}==`],
+  ])("leaves %s alone", (_, value) => {
+    expect(redact(value, rules)).toBe(value)
+  })
+
+  test("still applies value patterns to large text", () => {
+    expect(redact(`tok-1234 ${pad}`, rules)).toBe(`${REDACTED} ${pad}`)
   })
 })
 
@@ -1189,5 +1288,56 @@ describe("redactCommand() — state shapes anchored at their state path", () => 
     const payload = JSON.parse('{"__proto__":{"action":{"path":"/user","args":[]}}}')
 
     expect(() => redactPayload("state.action.complete", payload)).not.toThrow()
+  })
+
+  describe("with a malformed path", () => {
+    const noString = { toString: 1, valueOf: 1 }
+
+    test.each([
+      ["an object segment", ["vault", noString]],
+      ["a null segment", ["vault", null]],
+      ["a nested array segment", [["vault", "pin"]]],
+      ["an object", noString],
+      ["a boolean", true],
+    ])("masks the values it cannot place: %s", (_, path) => {
+      const entry = { type: "CHANGE", path, value: "raw", oldValue: "old" }
+      const masked = { value: REDACTED, oldValue: REDACTED }
+      const command = { type: "state.action.complete", payload: { diff: [entry] }, diff: [entry] }
+      const result = redactor.redactCommand(command as any) as any
+      expect(result.diff[0]).toMatchObject(masked)
+      expect(result.payload.diff[0]).toMatchObject(masked)
+
+      expect(redactPayload("state.values.response", { path, value: "raw" }).value).toBe(REDACTED)
+      expect(redactPayload("state.keys.response", { path, keys: ["raw"] }).keys).toBe(REDACTED)
+      expect(
+        redactPayload("state.values.change", { changes: [{ path, value: "raw" }] }).changes[0].value
+      ).toBe(REDACTED)
+      expect(redactor.redactState("raw", undefined, path as any)).toBe(REDACTED)
+
+      const action = { name: "@APPLY_PATCHES", path: "", args: [[{ path, value: "raw" }]] }
+      const patched = redactPayload("state.action.complete", { action })
+      expect(patched.action.args[0][0].value).toBe(REDACTED)
+    })
+
+    test("masks an MST patch whose path has no leading slash", () => {
+      const args = [[{ path: "password", value: "raw" }, { path: "name", value: "Ada" }]]
+      const action = { name: "@APPLY_PATCHES", path: "/user", args }
+      expect(redactPayload("state.action.complete", { action }).action.args[0]).toEqual([
+        { path: "password", value: REDACTED },
+        { path: "name", value: "Ada" },
+      ])
+    })
+
+    test("keeps numeric segments and values that have no path", () => {
+      const diff = [
+        { path: ["items", 0], value: "a" },
+        { value: { name: "Ada", password: "raw" } },
+      ]
+      const result = redactor.redactCommand({ type: "log", payload: {}, diff } as any)
+      expect(result.diff).toEqual([
+        { path: ["items", 0], value: "a" },
+        { value: { name: "Ada", password: REDACTED } },
+      ])
+    })
   })
 })

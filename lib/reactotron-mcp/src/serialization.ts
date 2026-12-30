@@ -76,9 +76,11 @@ export function summarizeCommand(cmd: Command): object {
     case "log":
       preview = logPreview(cmd.payload)
       break
-    case "state.values.response":
-      preview = `path: ${(cmd.payload as any)?.path ?? "(root)"}`
+    case "state.values.response": {
+      const path = (cmd.payload as any)?.path ?? "(root)"
+      preview = `path: ${typeof path === "string" ? path : compactJson(path)}`
       break
+    }
     case "state.values.change":
       preview = `${((cmd.payload as any)?.changes ?? []).length} change(s)`
       break

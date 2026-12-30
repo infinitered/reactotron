@@ -77,14 +77,14 @@ export function resolveEffectiveRules(
     return null
   }
 
-  let rules = deepCopyRules(serverConfig.defaults)
+  let rules = copyValidRules(serverConfig.defaults)
 
   if (clientConfig.removeRules && serverConfig.allowClientRemoveRules) {
-    rules = subtractRules(rules, clientConfig.removeRules)
+    rules = subtractRules(rules, copyValidRules(clientConfig.removeRules))
   }
 
   if (clientConfig.additionalRules) {
-    rules = mergeRules(rules, clientConfig.additionalRules)
+    rules = mergeRules(rules, copyValidRules(clientConfig.additionalRules))
   }
 
   return rules
@@ -107,28 +107,48 @@ export function getClientRedactionConfig(server: ReactotronServer, clientId?: st
   return undefined
 }
 
+/** A connection's redaction config, kept after it closes because its events stay buffered. */
+export interface SeenConnection {
+  id: number
+  clientId: string
+  mcpRedaction?: McpRedactionConfig
+}
+
 /**
- * Scoped redactor that caches resolved rules per clientId. Create one per
+ * Scoped redactor that caches resolved rules per connection. Create one per
  * MCP request so a multi-event read does one resolve per distinct app.
+ *
+ * Pass the `connectionId` of any data that came from an event. Without it, the
+ * rules come from the app's live connection, which may not be the one that sent it.
  */
 export interface Redactor {
   /** Redact a generic payload (network entry, log event, action, etc.). */
-  redact(data: unknown, clientId?: string): unknown
+  redact(data: unknown, clientId?: string, connectionId?: number): unknown
   /** Redact a state payload anchored at `statePath` (pass "" for full tree). */
-  redactState(data: unknown, clientId: string | undefined, statePath: string): unknown
+  redactState(
+    data: unknown,
+    clientId: string | undefined,
+    statePath: string,
+    connectionId?: number
+  ): unknown
   /** Redact an AsyncStorage mutation payload (storage-key heuristic + deep walk). */
-  redactAsyncStorage(data: unknown, clientId?: string): unknown
+  redactAsyncStorage(data: unknown, clientId?: string, connectionId?: number): unknown
   /** Redact a full Command using type-specific rules (AsyncStorage keys, statePathPatterns, etc.). */
   redactCommand(cmd: Command): Command
 }
 
 const NO_CLIENT = "\0__no_client__"
 
-function normalizeStatePath(path: unknown): string {
+function isStringOrNumber(value: unknown): value is string | number {
+  return typeof value === "string" || typeof value === "number"
+}
+
+/** The dotted form of a state path, or null when it is malformed. No path means the root. */
+function normalizeStatePath(path: unknown): string | null {
+  if (path === undefined || path === null || path === "*") return ""
   // Redux diffs send the path as an array of segments.
-  if (Array.isArray(path)) return path.join(".")
-  if (typeof path !== "string" || path === "*") return ""
-  return path
+  const segments = Array.isArray(path) ? path : [path]
+  return segments.every(isStringOrNumber) ? segments.join(".") : null
 }
 
 /** Convert an MST path ("/user/name", a JSON pointer) to a dotted state path. */
@@ -144,17 +164,22 @@ function isObject(value: unknown): value is Record<string, any> {
   return value !== null && typeof value === "object"
 }
 
+/** Redact state found at `statePath`. A malformed path matches no rule, so its data is masked. */
+function redactAtStatePath(data: unknown, parsed: ParsedRules, statePath: string | null): unknown {
+  return statePath === null ? REDACTED : redactWithParsed(data, parsed, statePath)
+}
+
 /** Re-redact `field` with paths anchored at `statePath`, not the payload root. */
 function reanchorField(
   original: unknown,
   redacted: unknown,
   field: string,
-  statePath: string,
+  statePath: string | null,
   parsed: ParsedRules
 ): void {
   if (!isObject(original) || !isObject(redacted)) return
   if (field in original && redacted[field] !== REDACTED) {
-    redacted[field] = redactWithParsed(original[field], parsed, statePath)
+    redacted[field] = redactAtStatePath(original[field], parsed, statePath)
   }
 }
 
@@ -171,7 +196,8 @@ function withoutPaths(parsed: ParsedRules): ParsedRules {
   return parsed.trackPaths ? { ...parsed, trackPaths: false } : parsed
 }
 
-function redactStateKeys(keys: unknown, parsed: ParsedRules, statePath: string): unknown {
+function redactStateKeys(keys: unknown, parsed: ParsedRules, statePath: string | null): unknown {
+  if (statePath === null) return REDACTED
   if (!isKeyList(keys)) return redactWithParsed(keys, parsed, statePath)
   // Anchoring the list itself would mask names under "vault.*" that a state snapshot shows.
   return isRedactedStatePath(statePath, parsed) ? REDACTED : redactWithParsed(keys, withoutPaths(parsed))
@@ -204,7 +230,10 @@ function redactMstArgs(action: Record<string, any>, parsed: ParsedRules): unknow
     const redacted = redactWithParsed(patches, withoutPaths(parsed))
     if (Array.isArray(redacted)) {
       redacted.forEach((patch, i) => {
-        const statePath = mstPathToStatePath(`${action.path}${patches[i]?.path ?? ""}`)
+        const patchPath = patches[i]?.path ?? ""
+        const statePath = isStringOrNumber(patchPath)
+          ? mstPathToStatePath(`${action.path}/${patchPath}`)
+          : null
         reanchorField(patches[i], patch, "value", statePath, parsed)
       })
     }
@@ -215,35 +244,50 @@ function redactMstArgs(action: Record<string, any>, parsed: ParsedRules): unknow
 export function createRedactor(
   server: ReactotronServer,
   serverRedactionConfig: McpRedactionServerConfig,
+  seenConnections: ReadonlyMap<number, SeenConnection> = new Map(),
 ): Redactor {
-  const cache = new Map<string, ParsedRules | null>()
+  const cache = new Map<string | number, ParsedRules | null>()
 
-  function parsedFor(clientId?: string): ParsedRules | null {
-    const key = clientId ?? NO_CLIENT
+  /**
+   * An event gets the rules of the connection that sent it plus those of the
+   * app's later connections, so a reconnect can add rules but never drop them.
+   */
+  function rulesFor(clientId?: string, connectionId?: number): McpRedactionRules | null {
+    const sender = connectionId === undefined ? undefined : seenConnections.get(connectionId)
+    if (!sender) {
+      return resolveEffectiveRules(serverRedactionConfig, getClientRedactionConfig(server, clientId))
+    }
+    return [...seenConnections.values()]
+      .filter((c) => c.clientId === sender.clientId && c.id >= sender.id)
+      .map((c) => resolveEffectiveRules(serverRedactionConfig, c.mcpRedaction))
+      .reduce((a, b) => (a && b ? mergeRules(a, b) : a ?? b))
+  }
+
+  function parsedFor(clientId?: string, connectionId?: number): ParsedRules | null {
+    const key = connectionId ?? clientId ?? NO_CLIENT
     if (cache.has(key)) return cache.get(key)!
-    const clientConfig = getClientRedactionConfig(server, clientId)
-    const rules = resolveEffectiveRules(serverRedactionConfig, clientConfig)
+    const rules = rulesFor(clientId, connectionId)
     const parsed = rules ? parseRules(rules) : null
     cache.set(key, parsed)
     return parsed
   }
 
   const redactor: Redactor = {
-    redact(data, clientId) {
-      const parsed = parsedFor(clientId)
+    redact(data, clientId, connectionId) {
+      const parsed = parsedFor(clientId, connectionId)
       return parsed ? redactWithParsed(data, parsed) : data
     },
-    redactState(data, clientId, statePath) {
-      const parsed = parsedFor(clientId)
-      return parsed ? redactWithParsed(data, parsed, normalizeStatePath(statePath)) : data
+    redactState(data, clientId, statePath, connectionId) {
+      const parsed = parsedFor(clientId, connectionId)
+      return parsed ? redactAtStatePath(data, parsed, normalizeStatePath(statePath)) : data
     },
-    redactAsyncStorage(data, clientId) {
-      const parsed = parsedFor(clientId)
+    redactAsyncStorage(data, clientId, connectionId) {
+      const parsed = parsedFor(clientId, connectionId)
       if (!parsed) return data
       return redactWithParsed(redactAsyncStorageWithParsed(data, parsed), parsed)
     },
     redactCommand(cmd) {
-      const parsed = parsedFor(cmd.clientId)
+      const parsed = parsedFor(cmd.clientId, cmd.connectionId)
       if (!parsed) return cmd
 
       const diff = redactDiff(cmd.diff, parsed)
@@ -314,11 +358,15 @@ export function createRedactor(
   return redactor
 }
 
-function deepCopyRules(rules: McpRedactionRules): McpRedactionRules {
+/** Copy the usable rules. An app's rules arrive over the wire, so they can have any shape. */
+function copyValidRules(rules: McpRedactionRules): McpRedactionRules {
+  const validRules = (list: unknown) =>
+    (Array.isArray(list) ? list : [list]).filter(isStringOrNumber).map(String)
+
   return {
-    sensitiveKeys: rules.sensitiveKeys ? [...rules.sensitiveKeys] : [],
-    statePathPatterns: rules.statePathPatterns ? [...rules.statePathPatterns] : [],
-    valuePatterns: rules.valuePatterns ? [...rules.valuePatterns] : [],
+    sensitiveKeys: validRules(rules.sensitiveKeys),
+    statePathPatterns: validRules(rules.statePathPatterns),
+    valuePatterns: validRules(rules.valuePatterns),
   }
 }
 
@@ -350,6 +398,8 @@ function dedupe(arr: string[]): string[] {
 
 const MAX_JSON_STRING_DEPTH = 5
 const MAX_JSON_PARSE_LENGTH = 1_000_000
+/** How a non-empty JSON object or array starts. Text such as "[info] ..." does not match. */
+const JSON_START_RE = /^(?:\{\s*"|\[\s*(?:["{[]|(?:-?\d[\d.eE+-]*|true|false|null)\s*,))/
 
 /** Precomputed form of a rules object, reused across redact() calls. */
 interface ParsedRules {
@@ -506,13 +556,16 @@ function redactObject(
 
 function redactStringValue(value: string, ctx: RedactionContext): string {
   let result = value
-  const { sensitiveKeysLower, combinedValueRegex } = ctx.parsed
+  const { sensitiveKeysLower, combinedValueRegex, trackPaths } = ctx.parsed
 
   // Detect JSON strings and redact their contents by parsing → redacting → re-stringifying.
   // Guarded by depth limit (nested JSON.stringify layers) and size limit (avoid parsing huge strings).
-  if (ctx.jsonStringDepth < MAX_JSON_STRING_DEPTH && result.length <= MAX_JSON_PARSE_LENGTH) {
-    const trimmed = result.trim()
-    if ((trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"))) {
+  const trimmed = result.trim()
+  if ((trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"))) {
+    if (result.length > MAX_JSON_PARSE_LENGTH) {
+      // Key and path rules cannot check it, so none of it can be shown.
+      if ((sensitiveKeysLower.size > 0 || trackPaths) && JSON_START_RE.test(trimmed)) return REDACTED
+    } else if (ctx.jsonStringDepth < MAX_JSON_STRING_DEPTH) {
       try {
         const parsed = JSON.parse(result)
         if (typeof parsed === "object" && parsed !== null) {
@@ -525,13 +578,8 @@ function redactStringValue(value: string, ctx: RedactionContext): string {
     }
   }
 
-  // Redact URL query parameters whose names match sensitiveKeys
-  if (sensitiveKeysLower.size > 0) {
-    if (result.includes("?")) {
-      result = redactUrlQueryParams(result, sensitiveKeysLower)
-    } else if (looksLikeFormEncoded(result)) {
-      result = redactParams(result, sensitiveKeysLower)
-    }
+  if (sensitiveKeysLower.size > 0 && result.includes("=")) {
+    result = redactParams(result, sensitiveKeysLower)
   }
 
   if (combinedValueRegex) {
@@ -541,43 +589,39 @@ function redactStringValue(value: string, ctx: RedactionContext): string {
   return result
 }
 
+function isSensitiveParam(name: string, sensitiveKeysLower: Set<string>): boolean {
+  if (sensitiveKeysLower.has(name.toLowerCase())) return true
+  // Hash routers put a slash before the first parameter: "#/access_token=...".
+  const formName = name.replace(/^\//, "").replace(/\+/g, " ")
+  try {
+    return sensitiveKeysLower.has(decodeURIComponent(formName).toLowerCase())
+  } catch {
+    return sensitiveKeysLower.has(formName.toLowerCase())
+  }
+}
+
 /**
- * Detect a form-urlencoded body string (e.g. "user=alice&password=x"). The
- * strict `^k=v(&k=v)*$` anchor avoids false positives on prose like "x=5".
+ * Mask the values of sensitive parameters in a form body, or in the query and
+ * fragment of any URL in the text. Everything else keeps its original spelling.
  */
-const FORM_ENCODED_RE = /^[\w.\-+~*[\]%]+=[^&]*(?:&[\w.\-+~*[\]%]+=[^&]*)*$/
-function looksLikeFormEncoded(value: string): boolean {
-  if (!value || value.length > 8192) return false
-  return FORM_ENCODED_RE.test(value)
-}
-
-/** Redact matching parameters in a form body or URL query string. */
 function redactParams(value: string, sensitiveKeysLower: Set<string>): string {
-  return value.split("&").map((param) => {
-    const eqIndex = param.indexOf("=")
-    if (eqIndex === -1) return param
-    const name = param.slice(0, eqIndex)
-    if (sensitiveKeysLower.has(name.toLowerCase())) {
-      return `${name}=${REDACTED}`
-    }
-    return param
-  }).join("&")
-}
+  let inQuery = false
+  let masking = false
 
-/** Redact query parameter values in URLs where the param name matches sensitiveKeys. */
-function redactUrlQueryParams(value: string, sensitiveKeysLower: Set<string>): string {
-  const qIndex = value.indexOf("?")
-  if (qIndex === -1) return value
+  return value.split(/([?#&])/).map((part) => {
+    // A "#" ends a query. In a form or fragment value it is an ordinary character.
+    if (part === "&" || (part === "#" && inQuery)) masking = false
+    if (masking) return ""
 
-  const base = value.slice(0, qIndex + 1)
-  const queryString = value.slice(qIndex + 1)
+    if (part === "?") inQuery = true
+    if (part === "#") inQuery = false
 
-  // Handle fragment after query string
-  const hashIndex = queryString.indexOf("#")
-  const qs = hashIndex === -1 ? queryString : queryString.slice(0, hashIndex)
-  const fragment = hashIndex === -1 ? "" : queryString.slice(hashIndex)
-
-  return base + redactParams(qs, sensitiveKeysLower) + fragment
+    const eqIndex = part.indexOf("=")
+    if (eqIndex === -1) return part
+    const name = part.slice(0, eqIndex)
+    masking = isSensitiveParam(name, sensitiveKeysLower)
+    return masking ? `${name}=${REDACTED}` : part
+  }).join("")
 }
 
 /**

@@ -45,6 +45,7 @@ let relay: ReturnType<typeof createServer>
 let mcp: ReturnType<typeof createMcpServer>
 let mcpClient: McpClient
 let app: any
+let relayPort: number
 let received: string[]
 
 async function until(condition: () => boolean) {
@@ -67,8 +68,27 @@ async function readResource(path: string): Promise<string> {
   return result.contents[0].text
 }
 
+async function connectApp(mcpRedaction?: any) {
+  app = createClient({
+    name: "E2EApp",
+    port: relayPort,
+    // Closing a socket that never connected emits an error, which would crash Jest.
+    createSocket: (url: string) => new WebSocket(url).on("error", () => {}) as any,
+    getClientId: async () => "e2e-app",
+    mcpRedaction,
+  }).use(reactotronRedux() as any)
+  createStore(reducer, app.createEnhancer())
+  app.connect()
+  await until(() => relay.connections.length === 1)
+}
+
+async function disconnectApp() {
+  app.close()
+  await until(() => relay.connections.length === 0)
+}
+
 beforeEach(async () => {
-  const relayPort = await getPort({ random: true })
+  relayPort = await getPort({ random: true })
   const mcpPort = await getPort({ random: true })
 
   relay = createServer({ port: relayPort })
@@ -79,17 +99,7 @@ beforeEach(async () => {
   mcp = createMcpServer(relay)
   await mcp.start(mcpPort)
 
-  app = createClient({
-    name: "E2EApp",
-    port: relayPort,
-    // Closing a socket that never connected emits an error, which would crash Jest.
-    createSocket: (url: string) => new WebSocket(url).on("error", () => {}) as any,
-    getClientId: async () => "e2e-app",
-    mcpRedaction: { additionalRules: { statePathPatterns: ["vault.*", "lookup.pin"] } },
-  }).use(reactotronRedux() as any)
-  createStore(reducer, app.createEnhancer())
-  app.connect()
-  await until(() => relay.connections.length === 1)
+  await connectApp({ additionalRules: { statePathPatterns: ["vault.*", "lookup.pin"] } })
 
   mcpClient = new McpClient({ name: "e2e", version: "1.0.0" })
   await mcpClient.connect(
@@ -269,6 +279,157 @@ describe("redaction of what the app sends", () => {
     expect(result.commands[0].args).toEqual([{ name: "email", type: "string" }])
     expect(result.commands[0].description).toBe("Signs in with [REDACTED]")
   })
+})
+
+describe("an app's own rules and its buffered events", () => {
+  const EVENT_RESOURCES = [
+    "state/current",
+    "state/subscriptions",
+    "network/log",
+    "benchmarks",
+    "asyncstorage",
+    "timeline",
+    "timeline/state.values.response",
+    "timeline/state.values.change",
+    "timeline/api.response",
+    "timeline/benchmark.report",
+    "timeline/asyncStorage.mutation",
+    "timeline/log",
+  ]
+
+  async function bufferSecrets() {
+    await callTool("request_state", { path: "vault" })
+    await callTool("subscribe_state", { path: "vault" })
+    app.apiResponse({ url: "/", data: { pin: PIN } }, { status: 200, body: { pin: PIN } }, 1)
+    app.send("benchmark.report", { title: "Startup", steps: [{ pin: PIN }] })
+    app.send("asyncStorage.mutation", { action: "setItem", data: { key: "pin", value: PIN } })
+    app.log({ pin: PIN })
+    await until(() => receivedCount("log") > 0 && receivedCount("state.values.change") > 0)
+    // Otherwise the relay renews it on reconnect, and the new connection sends the value itself.
+    await callTool("unsubscribe_state", { path: "vault" })
+  }
+
+  async function expectMasked() {
+    for (const path of EVENT_RESOURCES) {
+      expect([path, await readResource(path)]).toEqual([path, expect.not.stringContaining(PIN)])
+    }
+  }
+
+  beforeEach(async () => {
+    await disconnectApp()
+    received.length = 0
+    await connectApp({
+      additionalRules: { sensitiveKeys: ["pin"], statePathPatterns: ["vault.*"] },
+    })
+    await bufferSecrets()
+  })
+
+  test("still apply after the app disconnects", async () => {
+    await disconnectApp()
+    await expectMasked()
+  })
+
+  test.each([
+    ["no rules", undefined],
+    ["weaker rules", { additionalRules: { sensitiveKeys: ["other"] } }],
+  ])("still apply after the app reconnects with %s", async (_, mcpRedaction) => {
+    await disconnectApp()
+    await connectApp(mcpRedaction)
+    await expectMasked()
+
+    // The new connection's own events follow its own rules.
+    app.log({ pin: "new-connection" })
+    await until(() => receivedCount("log") > 1)
+    expect(await readResource("timeline/log")).toContain("new-connection")
+  })
+
+  test("a rule added on reconnect covers earlier events, also once the app is gone", async () => {
+    app.log({ badge: "badge-7" })
+    await until(() => receivedCount("log") > 1)
+    await disconnectApp()
+    await connectApp({ additionalRules: { sensitiveKeys: ["badge"] } })
+    expect(await readResource("timeline/log")).not.toContain("badge-7")
+
+    await disconnectApp()
+    expect(await readResource("timeline/log")).not.toContain("badge-7")
+    await expectMasked()
+  })
+
+  test("follow the current server settings after a disconnect", async () => {
+    await disconnectApp()
+    await connectApp({ disableRedaction: true })
+    app.log({ password: PASSWORD })
+    await until(() => receivedCount("log") > 1)
+    await disconnectApp()
+
+    expect(await readResource("timeline/log")).not.toContain(PASSWORD)
+    mcp.updateRedactionConfig({ allowClientDisable: true })
+    expect(await readResource("timeline/log")).toContain(PASSWORD)
+    await expectMasked()
+    mcp.updateRedactionConfig({ allowClientDisable: false })
+    expect(await readResource("timeline/log")).not.toContain(PASSWORD)
+  })
+})
+
+describe("secrets in strings the app sends", () => {
+  test.each([
+    ["an encoded query parameter name", `https://x.test/cb?access%5Ftoken=${PASSWORD}&a=1`],
+    ["an encoded form field name", `a=1&%70assword=${PASSWORD}`],
+    ["a URL fragment", `https://x.test/cb#access_token=${PASSWORD}&a=1`],
+    ["a URL fragment after a query", `https://x.test/cb?a=1#access_token=${PASSWORD}`],
+    ["a large form", `password=${PASSWORD}&pad=${"x".repeat(9000)}`],
+    ["a large JSON body", `{"password":"${PASSWORD}","pad":"${"x".repeat(1_000_000)}"}`],
+  ])("%s is masked", async (_, text) => {
+    app.apiResponse({ url: text, data: text }, { status: 200, body: text }, 1)
+    app.log(text)
+    await until(() => receivedCount("log") > 0)
+
+    for (const path of ["network/log", "timeline", "timeline/api.response", "timeline/log"]) {
+      const resource = await readResource(path)
+      expect(resource).toContain("[REDACTED]")
+      expect(resource).not.toContain(PASSWORD)
+    }
+  })
+})
+
+describe("malformed redaction rules from the app", () => {
+  test("are skipped, and the valid rules still apply", async () => {
+    await disconnectApp()
+    const rules = {
+      sensitiveKeys: [null, { a: 1 }, "pin", 42],
+      statePathPatterns: [null, ["x"], "vault.*"],
+      valuePatterns: [null, {}, "badge-[0-9]+"],
+    }
+    await connectApp({ additionalRules: rules, removeRules: rules })
+    app.log({ pin: PIN, 42: PIN, password: PASSWORD, note: "badge-7", name: "Ada" })
+    await until(() => receivedCount("log") > 0)
+    const mask = "[REDACTED]"
+
+    const log = JSON.parse(await readResource("timeline/log")).events[0].payload.message
+    expect(log).toEqual({ pin: mask, 42: mask, password: mask, note: mask, name: "Ada" })
+    expect((await callTool("request_state", { path: "vault" })).state).toEqual({ pin: mask })
+
+    mcp.updateRedactionConfig({ allowClientRemoveRules: true })
+    expect(await readResource("timeline/log")).not.toContain(PIN)
+  })
+})
+
+test("state data with a malformed path is masked, and reads still work", async () => {
+  const path = ["vault", { toString: 1, valueOf: 1 }]
+  app.send("state.action.complete", { name: "set", diff: [{ path, value: PIN, oldValue: PIN }] })
+  app.send("state.values.response", { path, value: PIN })
+  await until(() => receivedCount("state.values.response") > 0)
+
+  for (const resource of [
+    "state/current",
+    "timeline",
+    "timeline/state.action.complete",
+    "timeline/state.values.response",
+  ]) {
+    const text = await readResource(resource)
+    expect(text).toContain('"_meta"')
+    expect(text).not.toContain(PIN)
+  }
 })
 
 describe("tool replies", () => {
