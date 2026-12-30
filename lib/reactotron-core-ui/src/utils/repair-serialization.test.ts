@@ -25,3 +25,11 @@ test("restores the values the client encodes", () => {
     nested: [{ infinity: Infinity }],
   })
 })
+
+test("restores the NaN token", () => {
+  const payload = { value: "~~~ NaN ~~~" }
+
+  repairSerialization(payload)
+
+  expect(payload.value).toBeNaN()
+})
