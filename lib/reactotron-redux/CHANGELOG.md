@@ -2,6 +2,13 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+### [3.4.1](https://github.com/infinitered/reactotron/compare/reactotron-redux@3.4.0...reactotron-redux@3.4.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **reactotron-mcp:** close redaction leaks and fix tool reply handling ([#1638](https://github.com/infinitered/reactotron/issues/1638)) ([6be92e7](https://github.com/infinitered/reactotron/commit/6be92e7cd34706da807a2056dde59de89193adbf)), closes [#1639](https://github.com/infinitered/reactotron/issues/1639)
+
 ## [3.4.0](https://github.com/infinitered/reactotron/compare/reactotron-redux@3.3.1...reactotron-redux@3.4.0) (2026-12-30)
 
 
