@@ -404,40 +404,36 @@ const JSON_START_RE = /^(?:\{\s*"|\[\s*(?:["{[]|(?:-?\d[\d.eE+-]*|true|false|nul
 /** Precomputed form of a rules object, reused across redact() calls. */
 interface ParsedRules {
   sensitiveKeysLower: Set<string>
-  /** All valuePatterns folded into a single alternation; null when no valid patterns. */
-  combinedValueRegex: RegExp | null
+  valueRegexes: { all: RegExp[]; custom: RegExp[] }
   statePathPatterns: string[]
   /** Cached `statePathPatterns.length > 0` — gates path-string allocation. */
   trackPaths: boolean
 }
 
-/**
- * Validate each pattern individually so one bad regex doesn't kill the rest,
- * then fold the survivors into a single alternation for one-pass matching.
- */
-function compileCombinedValueRegex(patterns: string[]): RegExp | null {
-  const valid: string[] = []
+// Only the built-in, capture-free patterns can share a fast negative check.
+const BUILTIN_PATTERNS = new Set(DEFAULT_REDACTION_RULES.valuePatterns)
+const HAS_BUILTIN_TOKEN = new RegExp([...BUILTIN_PATTERNS].join("|"))
+
+function compileValueRegexes(patterns: string[]): ParsedRules["valueRegexes"] {
+  const all: RegExp[] = []
+  const custom: RegExp[] = []
   for (const pattern of patterns) {
     try {
-      new RegExp(pattern)
-      valid.push(pattern)
+      const regex = new RegExp(pattern, "g")
+      all.push(regex)
+      if (!BUILTIN_PATTERNS.has(pattern)) custom.push(regex)
     } catch {
       // Invalid regex — skip
     }
   }
-  if (valid.length === 0) return null
-  try {
-    return new RegExp(valid.map((p) => `(?:${p})`).join("|"), "g")
-  } catch {
-    return null
-  }
+  return { all, custom }
 }
 
 function parseRules(rules: McpRedactionRules): ParsedRules {
   const statePathPatterns = rules.statePathPatterns ?? []
   return {
     sensitiveKeysLower: new Set((rules.sensitiveKeys ?? []).map((k) => k.toLowerCase())),
-    combinedValueRegex: compileCombinedValueRegex(rules.valuePatterns ?? []),
+    valueRegexes: compileValueRegexes(rules.valuePatterns ?? []),
     statePathPatterns,
     trackPaths: statePathPatterns.length > 0,
   }
@@ -556,7 +552,7 @@ function redactObject(
 
 function redactStringValue(value: string, ctx: RedactionContext): string {
   let result = value
-  const { sensitiveKeysLower, combinedValueRegex, trackPaths } = ctx.parsed
+  const { sensitiveKeysLower, valueRegexes, trackPaths } = ctx.parsed
 
   // Detect JSON strings and redact their contents by parsing → redacting → re-stringifying.
   // Guarded by depth limit (nested JSON.stringify layers) and size limit (avoid parsing huge strings).
@@ -582,11 +578,41 @@ function redactStringValue(value: string, ctx: RedactionContext): string {
     result = redactParams(result, sensitiveKeysLower)
   }
 
-  if (combinedValueRegex) {
-    combinedValueRegex.lastIndex = 0
-    result = result.replace(combinedValueRegex, REDACTED)
+  return redactValuePatterns(result, valueRegexes)
+}
+
+function redactValuePatterns(value: string, { all, custom }: ParsedRules["valueRegexes"]): string {
+  const regexes = all.length !== custom.length && HAS_BUILTIN_TOKEN.test(value) ? all : custom
+  if (!regexes.length) return value
+
+  // Match the original text so a partial match cannot expose the rest of another token.
+  const ranges: [number, number][] = []
+  try {
+    for (const regex of regexes) {
+      regex.lastIndex = 0
+      let match: RegExpExecArray | null
+      while ((match = regex.exec(value))) {
+        if (match[0].length === 0) {
+          regex.lastIndex++
+          continue
+        }
+        ranges.push([match.index, regex.lastIndex])
+      }
+    }
+  } catch {
+    // V8 can reject an oversized pattern on first use.
+    return REDACTED
   }
-  return result
+  if (!ranges.length) return value
+
+  ranges.sort((a, b) => a[0] - b[0])
+  let result = ""
+  let end = 0
+  for (const [start, stop] of ranges) {
+    if (start >= end) result += value.slice(end, start) + REDACTED
+    end = Math.max(end, stop)
+  }
+  return result + value.slice(end)
 }
 
 function isSensitiveParam(name: string, sensitiveKeysLower: Set<string>): boolean {

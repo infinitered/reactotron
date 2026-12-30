@@ -98,6 +98,37 @@ describe("redact()", () => {
     expect(result.message).toContain("and more")
   })
 
+  test("value patterns can reuse named groups without disabling server defaults", () => {
+    const rules = resolveEffectiveRules(DEFAULT_SERVER_CONFIG, {
+      additionalRules: { valuePatterns: ["(?<id>pin-\\d+)", "[", "(?<id>badge-\\d+)"] },
+    })!
+    expect(redact("pin-1 Bearer abc badge-2 pin-3", rules)).toBe(
+      "[REDACTED] [REDACTED] [REDACTED] [REDACTED]"
+    )
+  })
+
+  test("numbered backreferences refer to captures in their own pattern", () => {
+    const valuePatterns = ["(pin)", "(\\d)\\1"]
+    expect(redact("pin 77 78", { valuePatterns })).toBe("[REDACTED] [REDACTED] 78")
+  })
+
+  test("a literal \\k escape stays valid alongside a named group", () => {
+    const valuePatterns = ["\\key", "(?<id>pin)"]
+    expect(redact("key pin", { valuePatterns })).toBe("[REDACTED] [REDACTED]")
+  })
+
+  test("overlapping patterns mask the full extent of both matches", () => {
+    const rules = resolveEffectiveRules(DEFAULT_SERVER_CONFIG, {
+      additionalRules: { valuePatterns: ["auth: Bearer", "xyz def"] },
+    })!
+    expect(redact("before auth: Bearer abcxyz def after", rules)).toBe("before [REDACTED] after")
+  })
+
+  test("empty matches cannot split a token or hide later matches", () => {
+    const valuePatterns = ["(?=pin)", "pin", "badge"]
+    expect(redact(["pinbadge", "pin"], { valuePatterns })).toEqual(["[REDACTED][REDACTED]", REDACTED])
+  })
+
   test("redacts JWT-like values", () => {
     const jwt = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIn0"
     const data = { token: jwt, label: "test" }

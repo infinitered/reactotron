@@ -372,6 +372,18 @@ describe("an app's own rules and its buffered events", () => {
 })
 
 describe("secrets in strings the app sends", () => {
+  test("app patterns with the same group name keep default and custom tokens masked", async () => {
+    await disconnectApp()
+    await connectApp({
+      additionalRules: { valuePatterns: ["(?<id>PIN-\\d+)", "(?<id>badge-\\d+)"] },
+    })
+    app.log(`seen ${API_KEY} ${PIN} badge-7`)
+    await until(() => receivedCount("log") > 0)
+
+    const log = JSON.parse(await readResource("timeline/log")).events[0].payload.message
+    expect(log).toBe("seen [REDACTED] [REDACTED] [REDACTED]")
+  })
+
   test.each([
     ["an encoded query parameter name", `https://x.test/cb?access%5Ftoken=${PASSWORD}&a=1`],
     ["an encoded form field name", `a=1&%70assword=${PASSWORD}`],
