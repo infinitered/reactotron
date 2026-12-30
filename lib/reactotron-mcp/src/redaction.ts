@@ -622,19 +622,18 @@ function redactObject(
 }
 
 function redactStringValue(value: string, ctx: RedactionContext): string {
-  let result = value
   const { sensitiveKeysLower, valueRegexes, trackPaths } = ctx.parsed
 
   // Detect JSON strings and redact their contents by parsing → redacting → re-stringifying.
   // Guarded by depth limit (nested JSON.stringify layers) and size limit (avoid parsing huge strings).
-  const trimmed = result.trim()
+  const trimmed = value.trim()
   if ((trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"))) {
-    if (result.length > MAX_JSON_PARSE_LENGTH) {
+    if (value.length > MAX_JSON_PARSE_LENGTH) {
       // Key and path rules cannot check it, so none of it can be shown.
       if ((sensitiveKeysLower.size > 0 || trackPaths) && JSON_START_RE.test(trimmed)) return REDACTED
     } else if (ctx.jsonStringDepth < MAX_JSON_STRING_DEPTH) {
       try {
-        const parsed = JSON.parse(result)
+        const parsed = JSON.parse(value)
         if (typeof parsed === "object" && parsed !== null) {
           const innerCtx = makeContext(ctx.parsed, ctx.jsonStringDepth + 1)
           return JSON.stringify(redactValue(parsed, innerCtx, ""))
@@ -645,19 +644,30 @@ function redactStringValue(value: string, ctx: RedactionContext): string {
     }
   }
 
-  if (sensitiveKeysLower.size > 0 && result.includes("=")) {
-    result = redactParams(result, sensitiveKeysLower)
+  const paramRanges =
+    sensitiveKeysLower.size > 0 && value.includes("=") ? findParamRanges(value, sensitiveKeysLower) : []
+  let ranges = paramRanges.concat(findPatternRanges(value, valueRegexes))
+  if (paramRanges.length) {
+    // Masking a parameter can hide the start of a match, or shorten a value so that a pattern
+    // matches. Either text alone would expose something, so mask the matches from both.
+    const maskedMatches = findPatternRanges(maskRanges(value, paramRanges), valueRegexes)
+    ranges = ranges.concat(
+      maskedMatches.map(([start, end]) => [
+        toUnmaskedIndex(start, paramRanges),
+        toUnmaskedIndex(end, paramRanges),
+      ])
+    )
   }
-
-  return redactValuePatterns(result, valueRegexes)
+  return maskRanges(value, ranges)
 }
 
-function redactValuePatterns(value: string, { all, custom }: ParsedRules["valueRegexes"]): string {
+type TextRange = [start: number, end: number]
+
+function findPatternRanges(value: string, { all, custom }: ParsedRules["valueRegexes"]): TextRange[] {
   const regexes = all.length !== custom.length && HAS_BUILTIN_TOKEN.test(value) ? all : custom
-  if (!regexes.length) return value
 
   // Match the original text so a partial match cannot expose the rest of another token.
-  const ranges: [number, number][] = []
+  const ranges: TextRange[] = []
   try {
     for (const regex of regexes) {
       regex.lastIndex = 0
@@ -672,8 +682,13 @@ function redactValuePatterns(value: string, { all, custom }: ParsedRules["valueR
     }
   } catch {
     // V8 can reject an oversized pattern on first use.
-    return REDACTED
+    return [[0, value.length]]
   }
+  return ranges
+}
+
+/** Replace every range with a mask. Overlapping ranges share one. */
+function maskRanges(value: string, ranges: TextRange[]): string {
   if (!ranges.length) return value
 
   ranges.sort((a, b) => a[0] - b[0])
@@ -684,6 +699,19 @@ function redactValuePatterns(value: string, { all, custom }: ParsedRules["valueR
     end = Math.max(end, stop)
   }
   return result + value.slice(end)
+}
+
+/**
+ * Convert an index in the output of `maskRanges(value, masked)` back to an index in `value`.
+ * An index inside a mask becomes the end of the text it replaced.
+ */
+function toUnmaskedIndex(index: number, masked: TextRange[]): number {
+  let result = index
+  for (const [start, end] of masked) {
+    if (result <= start) break
+    result = Math.max(end, result + end - start - REDACTED.length)
+  }
+  return result
 }
 
 function isSensitiveParam(
@@ -702,30 +730,36 @@ function isSensitiveParam(
 }
 
 /**
- * Mask the values of sensitive parameters in a form body, or in the query and
- * fragment of any URL in the text. Everything else keeps its original spelling.
+ * Find the values of sensitive parameters in a form body, or in the query and
+ * fragment of any URL in the text.
  *
  * Whitespace must never end a masked value: "?authorization=Bearer abc" has a
  * space inside the secret, and nothing tells it apart from prose after a URL.
  */
-function redactParams(value: string, sensitiveKeysLower: Set<string>): string {
+function findParamRanges(value: string, sensitiveKeysLower: Set<string>): TextRange[] {
+  const ranges: TextRange[] = []
+  let position = 0
   let inQuery = false
   let inFragment = false
   let masking = false
   /** The text since the last delimiter, or null once it holds a "=". A name can contain spaces. */
   let nameStart: string | null = ""
 
-  return value.split(/([?#&\s])/).map((part) => {
+  for (const part of value.split(/([?#&\s])/)) {
+    const partStart = position
+    position += part.length
+
+    // A "#" ends a query. In a form or fragment value it is an ordinary character.
+    if (part === "&" || (part === "#" && inQuery)) masking = false
+    if (masking) ranges[ranges.length - 1][1] = position
+
     if (/^\s$/.test(part)) {
       inQuery = false
       inFragment = false
       if (nameStart !== null) nameStart += part
-      return masking ? "" : part
+      continue
     }
-
-    // A "#" ends a query. In a form or fragment value it is an ordinary character.
-    if (part === "&" || (part === "#" && inQuery)) masking = false
-    if (masking) return ""
+    if (masking) continue
 
     if (part === "?" || part === "#") {
       inQuery = part === "?"
@@ -733,21 +767,22 @@ function redactParams(value: string, sensitiveKeysLower: Set<string>): string {
     }
     if (part === "?" || part === "#" || part === "&") {
       nameStart = ""
-      return part
+      continue
     }
 
     const eqIndex = part.indexOf("=")
     if (eqIndex === -1) {
       if (nameStart !== null) nameStart += part
-      return part
+      continue
     }
     const name = part.slice(0, eqIndex)
     masking =
       isSensitiveParam(name, sensitiveKeysLower, inFragment) ||
       (nameStart ? isSensitiveParam(nameStart + name, sensitiveKeysLower, inFragment) : false)
     nameStart = null
-    return masking ? `${name}=${REDACTED}` : part
-  }).join("")
+    if (masking) ranges.push([partStart + eqIndex + 1, position])
+  }
+  return ranges
 }
 
 /**

@@ -105,6 +105,8 @@ Each rule must be a string. Reactotron skips an entry it cannot read, such as `n
 
 An app's configuration keeps applying to its buffered events after it disconnects. When the app reconnects, its earlier events keep the rules they were sent under and also get any rules the new connection adds. Custom commands likewise keep the rules of the connection that registered them. Removing a rule from `additionalRules` therefore affects new events and registrations only. The permissions in the settings modal are checked on every MCP request, so turning one off also covers events that are already buffered.
 
+The MCP server only knows the rules of connections it has seen since it was last started. If an app reconnects with fewer rules and the MCP server is then stopped and started again, or was not yet started at the time, custom commands registered by the earlier connection are listed without that connection's rules.
+
 ### Multi-app redaction
 
 When multiple apps are connected, **each app's data is redacted with that app's own configuration**, even within a single MCP response that aggregates events from several apps (timeline, network, asyncstorage, etc.). One app's `additionalRules` won't redact another app's data, and one app's `removeRules` won't weaken redaction for any other app's data.

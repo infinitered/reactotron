@@ -668,6 +668,38 @@ describe("parameter names and URL fragments", () => {
   })
 })
 
+describe("value patterns beside masked parameters", () => {
+  test.each([
+    [
+      "a match that starts inside a masked value",
+      "https://private[.]example[.]com/\\S+",
+      "https://example.com/#access_token=abc https://private.example.com/?id=1&pin=1234",
+      `https://example.com/#access_token=${REDACTED}`,
+    ],
+    [
+      "a match that ends inside a masked value",
+      "id=\\d+&token=abc",
+      "id=1&token=abc def&ok=1",
+      `${REDACTED}&ok=1`,
+    ],
+    [
+      "a match that only exists once a parameter is masked",
+      "session=\\S+&pin=\\d+",
+      "a=1&session=b c&pin=1234&token=d e&ok=1",
+      `a=1&${REDACTED}&token=${REDACTED}&ok=1`,
+    ],
+    [
+      "a match after a masked value of another length",
+      "pin=\\d+",
+      "token=a&x=1&session=a much longer value&pin=1234&ok=1",
+      `token=${REDACTED}&x=1&session=${REDACTED}&${REDACTED}&ok=1`,
+    ],
+  ])("masks %s", (_, pattern, value, expected) => {
+    const rules = { sensitiveKeys: ["access_token", "token", "session"], valuePatterns: [pattern] }
+    expect(redact(value, rules)).toBe(expected)
+  })
+})
+
 describe("strings over the size limits", () => {
   const rules: McpRedactionRules = { sensitiveKeys: ["password"], valuePatterns: ["tok-[0-9]+"] }
   const pad = "x".repeat(1_000_001)
