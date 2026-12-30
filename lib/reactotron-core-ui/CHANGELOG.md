@@ -2,6 +2,13 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+### [3.1.2](https://github.com/infinitered/reactotron/compare/reactotron-core-ui@3.1.1...reactotron-core-ui@3.1.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* decode Infinity and -Infinity in repaired payloads ([#1636](https://github.com/infinitered/reactotron/issues/1636)) ([4f42e6c](https://github.com/infinitered/reactotron/commit/4f42e6c7306a2221d371168f8c97a57d735e5547))
+
 ### [3.1.1](https://github.com/infinitered/reactotron/compare/reactotron-core-ui@3.1.0...reactotron-core-ui@3.1.1) (2026-12-29)
 
 
