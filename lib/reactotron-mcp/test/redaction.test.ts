@@ -954,6 +954,52 @@ describe("redactCommand() — preserves configured sensitive-key masks", () => {
 
     expect(() => redactor.redactCommand(cmd)).not.toThrow()
   })
+
+  test("does not treat response array indices as state paths in MST patches, state keys, or diffs", () => {
+    const config: McpRedactionServerConfig = {
+      ...DEFAULT_SERVER_CONFIG,
+      defaults: {
+        ...DEFAULT_SERVER_CONFIG.defaults,
+        statePathPatterns: ["items.0", "0"],
+      },
+    }
+    const redactor = createRedactor(mockServer(), config)
+
+    // MST @APPLY_PATCHES at /items patching /1 (at array index 0) must NOT be hidden by items.0
+    const mstCmd = {
+      type: "state.action.complete",
+      payload: {
+        action: {
+          name: "@APPLY_PATCHES",
+          path: "/items",
+          args: [[{ op: "replace", path: "/1", value: "visible" }]],
+        },
+      },
+    } as any
+    const mstRes = redactor.redactCommand(mstCmd).payload as any
+    expect(mstRes.action.args[0][0]).toEqual({ op: "replace", path: "/1", value: "visible" })
+
+    // state.keys.response key list at root must NOT have index 0 hidden by statePathPatterns: ["0"]
+    const keysCmd = {
+      type: "state.keys.response",
+      payload: { path: "", keys: ["theme", "count"], valid: true },
+    } as any
+    const keysRes = redactor.redactCommand(keysCmd).payload as any
+    expect(keysRes.keys).toEqual(["theme", "count"])
+
+    // diff array entry at index 0 for unrelated path must NOT be hidden by statePathPatterns: ["0"]
+    const diffCmd = {
+      type: "state.action.complete",
+      diff: [{ path: "ui.theme", value: "dark", oldValue: "light" }],
+      payload: {
+        name: "SET_THEME",
+        diff: [{ path: "ui.theme", value: "dark", oldValue: "light" }],
+      },
+    } as any
+    const diffRes = redactor.redactCommand(diffCmd) as any
+    expect(diffRes.diff[0]).toEqual({ path: "ui.theme", value: "dark", oldValue: "light" })
+    expect(diffRes.payload.diff[0]).toEqual({ path: "ui.theme", value: "dark", oldValue: "light" })
+  })
 })
 
 describe("redactCommand() — state shapes anchored at their state path", () => {

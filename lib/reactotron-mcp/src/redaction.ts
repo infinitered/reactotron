@@ -167,16 +167,21 @@ export function isKeyList(keys: unknown): keys is string[] {
   return Array.isArray(keys) && keys.every((key) => typeof key === "string")
 }
 
+function withoutPaths(parsed: ParsedRules): ParsedRules {
+  return parsed.trackPaths ? { ...parsed, trackPaths: false } : parsed
+}
+
 function redactStateKeys(keys: unknown, parsed: ParsedRules, statePath: string): unknown {
   if (!isKeyList(keys)) return redactWithParsed(keys, parsed, statePath)
   // Anchoring the list itself would mask names under "vault.*" that a state snapshot shows.
-  return isRedactedStatePath(statePath, parsed) ? REDACTED : redactWithParsed(keys, parsed)
+  return isRedactedStatePath(statePath, parsed) ? REDACTED : redactWithParsed(keys, withoutPaths(parsed))
 }
 
 /** Redact a Redux state diff, where each entry's path names its bare values. */
 function redactDiff(diff: unknown, parsed: ParsedRules): unknown {
-  const redacted = redactWithParsed(diff, parsed)
-  if (Array.isArray(diff) && Array.isArray(redacted)) {
+  if (!Array.isArray(diff)) return redactWithParsed(diff, parsed)
+  const redacted = redactWithParsed(diff, withoutPaths(parsed))
+  if (Array.isArray(redacted)) {
     redacted.forEach((entry, i) => {
       const statePath = normalizeStatePath(diff[i]?.path)
       reanchorField(diff[i], entry, "value", statePath, parsed)
@@ -194,8 +199,10 @@ function redactMstArgs(action: Record<string, any>, parsed: ParsedRules): unknow
   if (action.name !== "@APPLY_PATCHES") return action.args.map(redactArg)
 
   return action.args.map((patches: unknown) => {
-    const redacted = redactArg(patches)
-    if (Array.isArray(patches) && Array.isArray(redacted)) {
+    if (!Array.isArray(patches)) return redactArg(patches)
+    if (isRedactedStatePath(nodePath, parsed)) return REDACTED
+    const redacted = redactWithParsed(patches, withoutPaths(parsed))
+    if (Array.isArray(redacted)) {
       redacted.forEach((patch, i) => {
         const statePath = mstPathToStatePath(`${action.path}${patches[i]?.path ?? ""}`)
         reanchorField(patches[i], patch, "value", statePath, parsed)
