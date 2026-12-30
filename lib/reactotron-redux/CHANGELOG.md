@@ -2,6 +2,13 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+### [3.3.1](https://github.com/infinitered/reactotron/compare/reactotron-redux@3.3.0...reactotron-redux@3.3.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **reactotron-redux:** handle null parents in state subscriptions ([#1637](https://github.com/infinitered/reactotron/issues/1637)) ([a9ceca3](https://github.com/infinitered/reactotron/commit/a9ceca3357477f0958dda5451daeb0a4b04a0636))
+
 ## [3.3.0](https://github.com/infinitered/reactotron/compare/reactotron-redux@3.2.2...reactotron-redux@3.3.0) (2026-12-29)
 
 
