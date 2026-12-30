@@ -245,10 +245,10 @@ function mergePrunedConfig(
   a: McpRedactionConfig | undefined,
   b: McpRedactionConfig | undefined,
 ): McpRedactionConfig {
+  const rulesA = a?.additionalRules ? copyValidRules(a.additionalRules) : undefined
+  const rulesB = b?.additionalRules ? copyValidRules(b.additionalRules) : undefined
   const additionalRules =
-    a?.additionalRules && b?.additionalRules
-      ? mergeRules(a.additionalRules, b.additionalRules)
-      : a?.additionalRules ?? b?.additionalRules
+    rulesA && rulesB ? mergeRules(rulesA, rulesB) : rulesA ?? rulesB
   return {
     ...(additionalRules ? { additionalRules } : {}),
     disableRedaction: Boolean(a?.disableRedaction) && Boolean(b?.disableRedaction),

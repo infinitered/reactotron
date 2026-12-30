@@ -1412,4 +1412,21 @@ describe("pruneSeenConnections()", () => {
     pruneSeenConnections(seen, [{ id: 3 }], [], pruned)
     expect([...seen.keys()]).toEqual([3])
   })
+
+  test("does not throw when pruning connections with malformed additionalRules", () => {
+    const seen = new Map<number, SeenConnection>([
+      [1, { id: 1, clientId: "app-a", mcpRedaction: { additionalRules: { sensitiveKeys: 123 as any } } }],
+      [2, { id: 2, clientId: "app-a", mcpRedaction: { additionalRules: { sensitiveKeys: "pin" as any } } }],
+    ])
+    const pruned = new Map<string, McpRedactionConfig>()
+
+    expect(() => pruneSeenConnections(seen, [], [], pruned)).not.toThrow()
+    expect(seen.size).toBe(0)
+
+    const redactor = createRedactor({ connections: [] } as any, DEFAULT_SERVER_CONFIG, seen, pruned)
+    expect(redactor.redact({ pin: "1234", ok: 1 }, "app-a", 2)).toEqual({
+      pin: REDACTED,
+      ok: 1,
+    })
+  })
 })
