@@ -826,3 +826,38 @@ describe("createRedactor()", () => {
     expect(redactor.redact(data, "app-A")).toBe(data)
   })
 })
+
+describe("redact() — shared references and circular arrays", () => {
+  test("does not mark shared non-circular object references as circular", () => {
+    const sharedUser = { name: "Alice", password: "secret" }
+    const state = {
+      currentUser: sharedUser,
+      usersById: { "1": sharedUser },
+    }
+
+    const result = redact(state, DEFAULT_REDACTION_RULES) as any
+    expect(result.currentUser).toEqual({ name: "Alice", password: REDACTED })
+    expect(result.usersById["1"]).toEqual({ name: "Alice", password: REDACTED })
+  })
+
+  test("does not mark shared non-circular array references as circular", () => {
+    const sharedList = [{ name: "Alice", token: "abc" }]
+    const state = {
+      primary: sharedList,
+      backup: sharedList,
+    }
+
+    const result = redact(state, DEFAULT_REDACTION_RULES) as any
+    expect(result.primary).toEqual([{ name: "Alice", token: REDACTED }])
+    expect(result.backup).toEqual([{ name: "Alice", token: REDACTED }])
+  })
+
+  test("handles circular arrays without overflowing the stack", () => {
+    const arr: any[] = ["ok"]
+    arr.push(arr)
+
+    const result = redact(arr, DEFAULT_REDACTION_RULES) as any
+    expect(result[0]).toBe("ok")
+    expect(result[1]).toEqual([REDACTED])
+  })
+})

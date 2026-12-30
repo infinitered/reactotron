@@ -157,6 +157,8 @@ export function createMcpServer(
 
       return new Promise<void>((resolve, reject) => {
         httpServer!.on("error", (err) => {
+          stopBuffering()
+          httpServer = null
           started = false
           listenPort = null
           reject(err)

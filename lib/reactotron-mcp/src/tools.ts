@@ -66,6 +66,30 @@ function textResult(data: unknown, guidance?: string) {
   return { content: [{ type: "text" as const, text: safeSerialize(data, MAX_RESPONSE_CHARS, guidance) }] }
 }
 
+function waitForCommand(
+  server: ReactotronServer,
+  predicate: (cmd: Command) => boolean,
+  timeoutMs = 1500
+): Promise<Command | null> {
+  return new Promise((resolve) => {
+    const onCommand = (cmd: Command) => {
+      if (predicate(cmd)) {
+        cleanup()
+        resolve(cmd)
+      }
+    }
+    const timer = setTimeout(() => {
+      cleanup()
+      resolve(null)
+    }, timeoutMs)
+    const cleanup = () => {
+      clearTimeout(timer)
+      server.off("command", onCommand as any)
+    }
+    server.on("command", onCommand as any)
+  })
+}
+
 export function registerTools(
   mcp: McpServer,
   server: ReactotronServer,
@@ -88,21 +112,16 @@ export function registerTools(
     if (error) return textResult({ status: "error", message: error })
 
     const action = { type: args.actionType, payload: args.actionPayload }
+    const confirmationPromise = waitForCommand(
+      server,
+      (cmd) => cmd.type === "state.action.complete" && cmd.clientId === clientId
+    )
     server.send("state.action.dispatch", { action }, clientId)
 
     const redactor = createRedactor(server, serverRedactionConfig)
-
-    // Poll for confirmation (state.action.complete)
-    const start = Date.now()
-    const startLen = commandBuffer.length
-    while (Date.now() - start < 1500) {
-      await new Promise((r) => setTimeout(r, 100))
-      for (let i = startLen; i < commandBuffer.length; i++) {
-        const cmd = commandBuffer[i]
-        if (cmd.type === "state.action.complete" && cmd.clientId === clientId) {
-          return textResult({ status: "dispatched", action: redactor.redact(action, clientId), confirmed: true })
-        }
-      }
+    const confirmed = (await confirmationPromise) !== null
+    if (confirmed) {
+      return textResult({ status: "dispatched", action: redactor.redact(action, clientId), confirmed: true })
     }
     return textResult({ status: "dispatched", action: redactor.redact(action, clientId), confirmed: false, note: "Action was sent but no confirmation received. The app may not have the Redux plugin configured." })
   })
@@ -125,24 +144,21 @@ export function registerTools(
     if (error) return textResult({ status: "error", message: error })
 
     const path = args.path ?? ""
+    const responsePromise = waitForCommand(
+      server,
+      (cmd) => cmd.type === "state.values.response" && cmd.clientId === clientId
+    )
     server.send("state.values.request", { path }, clientId)
 
-    const start = Date.now()
-    const startLen = commandBuffer.length
-    while (Date.now() - start < 1500) {
-      await new Promise((r) => setTimeout(r, 100))
-      for (let i = startLen; i < commandBuffer.length; i++) {
-        const cmd = commandBuffer[i]
-        if (cmd.type === "state.values.response" && cmd.clientId === clientId) {
-          const stateValue = cmd.payload?.value ?? cmd.payload
-          const redactor = createRedactor(server, serverRedactionConfig)
-          const redactedState = redactor.redactState(stateValue, clientId, path)
-          return textResult(
-            { status: "success", state: redactedState },
-            "State response is too large. Use request_state with a more specific path (e.g. 'user.profile') to narrow the response. Use request_state_keys to explore the state shape."
-          )
-        }
-      }
+    const cmd = await responsePromise
+    if (cmd) {
+      const stateValue = cmd.payload?.value ?? cmd.payload
+      const redactor = createRedactor(server, serverRedactionConfig)
+      const redactedState = redactor.redactState(stateValue, clientId, path)
+      return textResult(
+        { status: "success", state: redactedState },
+        "State response is too large. Use request_state with a more specific path (e.g. 'user.profile') to narrow the response. Use request_state_keys to explore the state shape."
+      )
     }
     return textResult({ status: "no_response", message: "The app did not respond to the state request. It likely doesn't have a state management plugin (Redux or MST) configured in Reactotron." })
   })
@@ -163,23 +179,20 @@ export function registerTools(
     if (error) return textResult({ status: "error", message: error })
 
     const path = args.path ?? ""
+    const responsePromise = waitForCommand(
+      server,
+      (cmd) => cmd.type === "state.keys.response" && cmd.clientId === clientId
+    )
     server.send("state.keys.request", { path }, clientId)
 
-    const start = Date.now()
-    const startLen = commandBuffer.length
-    while (Date.now() - start < 1500) {
-      await new Promise((r) => setTimeout(r, 100))
-      for (let i = startLen; i < commandBuffer.length; i++) {
-        const cmd = commandBuffer[i]
-        if (cmd.type === "state.keys.response" && cmd.clientId === clientId) {
-          return textResult({
-            status: "success",
-            path: (cmd.payload as any)?.path ?? path,
-            keys: (cmd.payload as any)?.keys ?? [],
-            valid: (cmd.payload as any)?.valid ?? true,
-          })
-        }
-      }
+    const cmd = await responsePromise
+    if (cmd) {
+      return textResult({
+        status: "success",
+        path: (cmd.payload as any)?.path ?? path,
+        keys: (cmd.payload as any)?.keys ?? [],
+        valid: (cmd.payload as any)?.valid ?? true,
+      })
     }
     return textResult({ status: "no_response", message: "The app did not respond to the keys request. It likely doesn't have a state management plugin (Redux or MST) configured in Reactotron." })
   })
@@ -235,18 +248,20 @@ export function registerTools(
     const { clientId, error } = resolveClientId(server, args.clientId)
     if (error) return textResult({ status: "error", message: error })
 
+    const redactor = createRedactor(server, serverRedactionConfig)
     const commands = (server.customCommands?.get(clientId) ?? []).map((c) => ({
       id: c.id,
       command: c.command,
       title: c.title,
       description: c.description,
+      ...(c.args ? { args: c.args } : {}),
     }))
 
     if (commands.length === 0) {
       return textResult({ status: "none", message: "No custom commands registered by the app." })
     }
 
-    return textResult({ status: "success", commands })
+    return textResult({ status: "success", commands: redactor.redact(commands, clientId) })
   })
 
   mcp.registerTool("show_overlay", {

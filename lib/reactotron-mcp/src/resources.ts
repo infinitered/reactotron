@@ -94,7 +94,7 @@ export function registerResources(
     const meta = connectionMeta(server)
     const events = filterByClient(commandBuffer, server)
     const summarized = [...events].reverse().map((cmd) =>
-      summarizeCommand(redactPayload(cmd, redactor))
+      summarizeCommand(redactor.redactCommand(cmd))
     )
     return json(uri, { _meta: meta, eventCount: events.length, events: summarized },
       "Events are summarized. Use the timeline_by_type resource (e.g. reactotron://timeline/api.response) to get full payloads for a specific event type.")
@@ -128,7 +128,7 @@ export function registerResources(
       const events = filterByClient(commandBuffer, server)
         .filter((c) => c.type === type)
       const redactedEvents = [...events].reverse().map((cmd) =>
-        redactor.redact(cmd, cmd.clientId)
+        redactor.redactCommand(cmd)
       )
       return json(uri, { _meta: meta, type, eventCount: events.length, events: redactedEvents },
         `Too many ${type} events to return in full. Try clear_timeline to reset, then reproduce the issue to capture fewer events.`)
@@ -212,9 +212,10 @@ export function registerResources(
     const changes = filterByClient(
       commandBuffer.filter((c) => c.type === "state.values.change"),
       server
-    ).map((c) =>
-      redactor.redact({ date: c.date, clientId: c.clientId, ...c.payload }, c.clientId)
-    )
+    ).map((c) => {
+      const redacted = redactor.redactCommand(c)
+      return { date: redacted.date, clientId: redacted.clientId, ...(redacted.payload as any) }
+    })
     return json(uri, {
       _meta: meta,
       activeSubscriptions: (server as any).subscriptions || [],

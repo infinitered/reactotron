@@ -918,4 +918,288 @@ describe("per-client redaction across multiple connected apps", () => {
       appB.close()
     }
   })
+
+  test("redacts asyncStorage.mutation sensitive storage keys in timeline and timeline_by_type", async () => {
+    const app = await connectMockApp(relayPort)
+    try {
+      app.send(
+        JSON.stringify({
+          type: "asyncStorage.mutation",
+          payload: {
+            action: "setItem",
+            data: { key: "auth:password", value: "hunter2-secret" },
+          },
+        })
+      )
+      app.send(
+        JSON.stringify({
+          type: "asyncStorage.mutation",
+          payload: {
+            action: "multiSet",
+            data: {
+              pairs: [
+                ["user_api_key", "plain-secret-key"],
+                ["theme", "dark"],
+              ],
+            },
+          },
+        })
+      )
+      await new Promise((r) => setTimeout(r, 150))
+
+      const byTypeRes = await mcpRequest(mcpPort, {
+        jsonrpc: "2.0",
+        method: "resources/read",
+        id: 102,
+        params: { uri: "reactotron://timeline/asyncStorage.mutation" },
+      })
+      const byTypeText = parseSSE(byTypeRes.body).result.contents[0].text
+      expect(byTypeText).not.toContain("hunter2-secret")
+      expect(byTypeText).not.toContain("plain-secret-key")
+      const byTypeData = JSON.parse(byTypeText)
+      const setItemEvent = byTypeData.events.find((e: any) => e.payload.action === "setItem")
+      const multiSetEvent = byTypeData.events.find((e: any) => e.payload.action === "multiSet")
+      expect(setItemEvent.payload.data.value).toBe("[REDACTED]")
+      expect(multiSetEvent.payload.data.pairs[0]).toEqual(["user_api_key", "[REDACTED]"])
+      expect(multiSetEvent.payload.data.pairs[1]).toEqual(["theme", "dark"])
+
+      const timelineRes = await mcpRequest(mcpPort, {
+        jsonrpc: "2.0",
+        method: "resources/read",
+        id: 103,
+        params: { uri: "reactotron://timeline" },
+      })
+      const timelineText = parseSSE(timelineRes.body).result.contents[0].text
+      expect(timelineText).not.toContain("hunter2-secret")
+      expect(timelineText).not.toContain("plain-secret-key")
+    } finally {
+      app.close()
+    }
+  })
+
+  test("applies statePathPatterns in timeline_by_type and state/subscriptions", async () => {
+    const app = await connectAppWithConfig(relayPort, "PathApp", {
+      additionalRules: { statePathPatterns: ["auth.tokens.*", "config.apiSecret"] },
+    })
+    try {
+      app.send(
+        JSON.stringify({
+          type: "state.values.response",
+          payload: {
+            path: "auth",
+            value: { tokens: { access: "secret-access-val" }, ok: true },
+            valid: true,
+          },
+        })
+      )
+      app.send(
+        JSON.stringify({
+          type: "state.values.change",
+          payload: {
+            changes: [
+              { path: "auth.tokens.access", value: "sub-access-val" },
+              { path: "auth.tokens", value: { refresh: "sub-refresh-val" } },
+              { path: "config.apiSecret", value: "sub-api-secret" },
+              { path: "ui.theme", value: "dark" },
+            ],
+          },
+        })
+      )
+      await new Promise((r) => setTimeout(r, 150))
+
+      const respRes = await mcpRequest(mcpPort, {
+        jsonrpc: "2.0",
+        method: "resources/read",
+        id: 104,
+        params: { uri: "reactotron://timeline/state.values.response" },
+      })
+      const respText = parseSSE(respRes.body).result.contents[0].text
+      expect(respText).not.toContain("secret-access-val")
+      const respData = JSON.parse(respText)
+      expect(respData.events[0].payload.value.tokens.access).toBe("[REDACTED]")
+      expect(respData.events[0].payload.value.ok).toBe(true)
+
+      const changeRes = await mcpRequest(mcpPort, {
+        jsonrpc: "2.0",
+        method: "resources/read",
+        id: 105,
+        params: { uri: "reactotron://timeline/state.values.change" },
+      })
+      const changeText = parseSSE(changeRes.body).result.contents[0].text
+      expect(changeText).not.toContain("sub-access-val")
+      expect(changeText).not.toContain("sub-refresh-val")
+      expect(changeText).not.toContain("sub-api-secret")
+      expect(changeText).toContain("dark")
+
+      const subRes = await mcpRequest(mcpPort, {
+        jsonrpc: "2.0",
+        method: "resources/read",
+        id: 106,
+        params: { uri: "reactotron://state/subscriptions" },
+      })
+      const subText = parseSSE(subRes.body).result.contents[0].text
+      expect(subText).not.toContain("sub-access-val")
+      expect(subText).not.toContain("sub-refresh-val")
+      expect(subText).not.toContain("sub-api-secret")
+      expect(subText).toContain("dark")
+    } finally {
+      app.close()
+    }
+  })
+
+  test("preserves pathSegments/iterablePaths and redacts whole-store '*' state.values.change entries", async () => {
+    const app = await connectAppWithConfig(relayPort, "Pr1635App", {
+      additionalRules: { statePathPatterns: ["auth.tokens.*"] },
+    })
+    try {
+      app.send(
+        JSON.stringify({
+          type: "state.values.change",
+          payload: {
+            changes: [
+              {
+                path: "*",
+                value: { auth: { tokens: { access: "whole-store-secret" } }, ok: true },
+                pathSegments: [],
+                iterablePaths: [["items"]],
+              },
+            ],
+          },
+        })
+      )
+      await new Promise((r) => setTimeout(r, 150))
+
+      const subRes = await mcpRequest(mcpPort, {
+        jsonrpc: "2.0",
+        method: "resources/read",
+        id: 107,
+        params: { uri: "reactotron://state/subscriptions" },
+      })
+      const subText = parseSSE(subRes.body).result.contents[0].text
+      expect(subText).not.toContain("whole-store-secret")
+      const subData = JSON.parse(subText)
+      expect(subData.changes[0].changes[0].value.auth.tokens.access).toBe("[REDACTED]")
+      expect(subData.changes[0].changes[0].pathSegments).toEqual([])
+      expect(subData.changes[0].changes[0].iterablePaths).toEqual([["items"]])
+    } finally {
+      app.close()
+    }
+  })
+})
+
+describe("tools with full 500-event commandBuffer", () => {
+  test("dispatch_action, request_state, and request_state_keys succeed when commandBuffer is at capacity", async () => {
+    const app = await connectMockApp(relayPort)
+    try {
+      // Respond to state & action requests from MCP
+      app.on("message", (raw) => {
+        const msg = JSON.parse(raw.toString())
+        if (msg.type === "state.action.dispatch") {
+          app.send(
+            JSON.stringify({
+              type: "state.action.complete",
+              payload: { name: msg.payload.action.type, action: msg.payload.action, ms: 1 },
+            })
+          )
+        } else if (msg.type === "state.values.request") {
+          app.send(
+            JSON.stringify({
+              type: "state.values.response",
+              payload: { path: msg.payload.path, value: { count: 42, password: "secret" }, valid: true },
+            })
+          )
+        } else if (msg.type === "state.keys.request") {
+          app.send(
+            JSON.stringify({
+              type: "state.keys.response",
+              payload: { path: msg.payload.path, keys: ["count", "password"], valid: true },
+            })
+          )
+        }
+      })
+
+      // Fill the 500-event ring buffer past capacity
+      for (let i = 0; i < 505; i++) {
+        app.send(JSON.stringify({ type: "log", payload: { level: "debug", message: `msg-${i}` } }))
+      }
+      await new Promise((r) => setTimeout(r, 300))
+
+      const dispatchRes = await mcpRequest(mcpPort, {
+        jsonrpc: "2.0",
+        method: "tools/call",
+        id: 201,
+        params: { name: "dispatch_action", arguments: { actionType: "counter/inc" } },
+      })
+      const dispatchData = JSON.parse(parseSSE(dispatchRes.body).result.content[0].text)
+      expect(dispatchData.confirmed).toBe(true)
+
+      const stateRes = await mcpRequest(mcpPort, {
+        jsonrpc: "2.0",
+        method: "tools/call",
+        id: 202,
+        params: { name: "request_state", arguments: { path: "counter" } },
+      })
+      const stateData = JSON.parse(parseSSE(stateRes.body).result.content[0].text)
+      expect(stateData.status).toBe("success")
+      expect(stateData.state.count).toBe(42)
+      expect(stateData.state.password).toBe("[REDACTED]")
+
+      const keysRes = await mcpRequest(mcpPort, {
+        jsonrpc: "2.0",
+        method: "tools/call",
+        id: 203,
+        params: { name: "request_state_keys", arguments: { path: "" } },
+      })
+      const keysData = JSON.parse(parseSSE(keysRes.body).result.content[0].text)
+      expect(keysData.status).toBe("success")
+      expect(keysData.keys).toEqual(["count", "password"])
+    } finally {
+      app.close()
+    }
+  }, 10000)
+
+  test("list_custom_commands includes registered args metadata", async () => {
+    const app = await connectMockApp(relayPort)
+    try {
+      app.send(
+        JSON.stringify({
+          type: "customCommand.register",
+          payload: {
+            id: 1,
+            command: "impersonate",
+            title: "Impersonate User",
+            description: "Switch active user",
+            args: [{ name: "userId", type: "string", placeholder: "user-123" }],
+          },
+        })
+      )
+      await new Promise((r) => setTimeout(r, 100))
+
+      const res = await mcpRequest(mcpPort, {
+        jsonrpc: "2.0",
+        method: "tools/call",
+        id: 204,
+        params: { name: "list_custom_commands", arguments: {} },
+      })
+      const data = JSON.parse(parseSSE(res.body).result.content[0].text)
+      expect(data.status).toBe("success")
+      expect(data.commands[0].args).toEqual([
+        { name: "userId", type: "string", placeholder: "user-123" },
+      ])
+    } finally {
+      app.close()
+    }
+  })
+
+  test("failed start() on an occupied port cleans up command listener", async () => {
+    const secondMcp = createMcpServer(relay)
+    const listenersBefore = relay.emitter.all.get("command")?.length ?? 0
+
+    await expect(secondMcp.start(mcpPort)).rejects.toThrow()
+
+    const listenersAfter = relay.emitter.all.get("command")?.length ?? 0
+    expect(secondMcp.started).toBe(false)
+    expect(secondMcp.port).toBe(null)
+    expect(listenersAfter).toBe(listenersBefore)
+  })
 })
