@@ -599,10 +599,14 @@ function redactValuePatterns(value: string, { all, custom }: ParsedRules["valueR
   return result + value.slice(end)
 }
 
-function isSensitiveParam(name: string, sensitiveKeysLower: Set<string>): boolean {
+function isSensitiveParam(
+  name: string,
+  sensitiveKeysLower: Set<string>,
+  inFragment: boolean
+): boolean {
   if (sensitiveKeysLower.has(name.toLowerCase())) return true
   // Hash routers put a slash before the first parameter: "#/access_token=...".
-  const formName = name.replace(/^\//, "").replace(/\+/g, " ")
+  const formName = (inFragment ? name.replace(/^\//, "") : name).replace(/\+/g, " ")
   try {
     return sensitiveKeysLower.has(decodeURIComponent(formName).toLowerCase())
   } catch {
@@ -616,20 +620,36 @@ function isSensitiveParam(name: string, sensitiveKeysLower: Set<string>): boolea
  */
 function redactParams(value: string, sensitiveKeysLower: Set<string>): string {
   let inQuery = false
+  let inFragment = false
   let masking = false
 
-  return value.split(/([?#&])/).map((part) => {
+  return value.split(/([?#&\s])/).map((part) => {
+    if (/^\s$/.test(part)) {
+      masking = false
+      inQuery = false
+      inFragment = false
+      return part
+    }
+
     // A "#" ends a query. In a form or fragment value it is an ordinary character.
     if (part === "&" || (part === "#" && inQuery)) masking = false
     if (masking) return ""
 
-    if (part === "?") inQuery = true
-    if (part === "#") inQuery = false
+    if (part === "?") {
+      inQuery = true
+      inFragment = false
+      return part
+    }
+    if (part === "#") {
+      inQuery = false
+      inFragment = true
+      return part
+    }
 
     const eqIndex = part.indexOf("=")
     if (eqIndex === -1) return part
     const name = part.slice(0, eqIndex)
-    masking = isSensitiveParam(name, sensitiveKeysLower)
+    masking = isSensitiveParam(name, sensitiveKeysLower, inFragment)
     return masking ? `${name}=${REDACTED}` : part
   }).join("")
 }

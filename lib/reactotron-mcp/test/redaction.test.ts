@@ -626,6 +626,10 @@ describe("parameter names and URL fragments", () => {
     ["https://x.test/?a=1#/cb?access_token=pin", `https://x.test/?a=1#/cb?access_token=${REDACTED}`],
     ["https://x.test/#/access_token=pin&a=1", `https://x.test/#/access_token=${REDACTED}&a=1`],
     ["#access_token=pin?pin#pin&a=1", `#access_token=${REDACTED}&a=1`],
+    [
+      "redirected to https://x.test/cb#access_token=pin after login",
+      `redirected to https://x.test/cb#access_token=${REDACTED} after login`,
+    ],
   ])("masks %s", (value, expected) => {
     expect(redact(value, rules)).toBe(expected)
   })
@@ -644,6 +648,7 @@ describe("parameter names and URL fragments", () => {
     "https://x.test/docs?page=1#top",
     "https://x.test/%zz?%zz=1#access_token",
     "Fixed #12: password reset & login",
+    "/access_token=public",
   ])("leaves %s alone", (value) => {
     expect(redact(value, rules)).toBe(value)
   })
