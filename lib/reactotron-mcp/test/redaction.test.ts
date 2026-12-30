@@ -698,6 +698,20 @@ describe("value patterns beside masked parameters", () => {
     const rules = { sensitiveKeys: ["access_token", "token", "session"], valuePatterns: [pattern] }
     expect(redact(value, rules)).toBe(expected)
   })
+
+  test("redacts large batch forms with many masked parameters and pattern matches in linearithmic time", () => {
+    const count = 15_000
+    const input = Array.from({ length: count }, () => "password=a&tok=tok-1").join("&")
+    const expected = Array.from({ length: count }, () => `password=${REDACTED}&tok=${REDACTED}`).join("&")
+    const rules = { sensitiveKeys: ["password"], valuePatterns: ["tok-\\d+"] }
+
+    const start = performance.now()
+    const actual = redact(input, rules)
+    const elapsedMs = performance.now() - start
+
+    expect(actual).toBe(expected)
+    expect(elapsedMs).toBeLessThan(500)
+  })
 })
 
 describe("strings over the size limits", () => {

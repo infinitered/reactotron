@@ -651,12 +651,7 @@ function redactStringValue(value: string, ctx: RedactionContext): string {
     // Masking a parameter can hide the start of a match, or shorten a value so that a pattern
     // matches. Either text alone would expose something, so mask the matches from both.
     const maskedMatches = findPatternRanges(maskRanges(value, paramRanges), valueRegexes)
-    ranges = ranges.concat(
-      maskedMatches.map(([start, end]) => [
-        toUnmaskedIndex(start, paramRanges),
-        toUnmaskedIndex(end, paramRanges),
-      ])
-    )
+    ranges = ranges.concat(mapMaskedRanges(maskedMatches, paramRanges))
   }
   return maskRanges(value, ranges)
 }
@@ -702,16 +697,44 @@ function maskRanges(value: string, ranges: TextRange[]): string {
 }
 
 /**
- * Convert an index in the output of `maskRanges(value, masked)` back to an index in `value`.
+ * Convert ranges in the output of `maskRanges(value, masked)` back to ranges in `value`.
  * An index inside a mask becomes the end of the text it replaced.
  */
-function toUnmaskedIndex(index: number, masked: TextRange[]): number {
-  let result = index
-  for (const [start, end] of masked) {
-    if (result <= start) break
-    result = Math.max(end, result + end - start - REDACTED.length)
+function mapMaskedRanges(maskedMatches: TextRange[], masked: TextRange[]): TextRange[] {
+  if (!maskedMatches.length) return []
+
+  const count = masked.length
+  const maskedStarts = new Array<number>(count)
+  const maskedEnds = new Array<number>(count)
+  let shift = 0
+  for (let i = 0; i < count; i++) {
+    const [start, end] = masked[i]
+    const ms = start + shift
+    const me = ms + REDACTED.length
+    maskedStarts[i] = ms
+    maskedEnds[i] = me
+    shift += REDACTED.length - (end - start)
   }
-  return result
+
+  const toUnmasked = (index: number): number => {
+    let lo = 0
+    let hi = count - 1
+    let found = -1
+    while (lo <= hi) {
+      const mid = (lo + hi) >>> 1
+      if (maskedStarts[mid] < index) {
+        found = mid
+        lo = mid + 1
+      } else {
+        hi = mid - 1
+      }
+    }
+    if (found === -1) return index
+    const end = masked[found][1]
+    return index <= maskedEnds[found] ? end : end + (index - maskedEnds[found])
+  }
+
+  return maskedMatches.map(([start, end]) => [toUnmasked(start), toUnmasked(end)])
 }
 
 function isSensitiveParam(
