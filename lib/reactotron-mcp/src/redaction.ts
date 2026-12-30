@@ -125,20 +125,84 @@ export interface Redactor {
 const NO_CLIENT = "\0__no_client__"
 
 function normalizeStatePath(path: unknown): string {
+  // Redux diffs send the path as an array of segments.
+  if (Array.isArray(path)) return path.join(".")
   if (typeof path !== "string" || path === "*") return ""
   return path
+}
+
+/** Convert an MST path ("/user/name", a JSON pointer) to a dotted state path. */
+function mstPathToStatePath(path: string): string {
+  return path
+    .split("/")
+    .filter(Boolean)
+    .map((segment) => segment.replace(/~1/g, "/").replace(/~0/g, "~"))
+    .join(".")
 }
 
 function isObject(value: unknown): value is Record<string, any> {
   return value !== null && typeof value === "object"
 }
 
-/** Re-redact `value` with paths anchored at the entry's state path, not the payload root. */
-function reanchorStateValue(original: unknown, redacted: unknown, parsed: ParsedRules): void {
+/** Re-redact `field` with paths anchored at `statePath`, not the payload root. */
+function reanchorField(
+  original: unknown,
+  redacted: unknown,
+  field: string,
+  statePath: string,
+  parsed: ParsedRules
+): void {
   if (!isObject(original) || !isObject(redacted)) return
-  if ("value" in original && redacted.value !== REDACTED) {
-    redacted.value = redactWithParsed(original.value, parsed, normalizeStatePath(original.path))
+  if (field in original && redacted[field] !== REDACTED) {
+    redacted[field] = redactWithParsed(original[field], parsed, statePath)
   }
+}
+
+/**
+ * Whether a state.keys.response `keys` value really is a list of key names.
+ * Older reactotron-redux versions answer a values request that has no path
+ * with a keys response whose `keys` is the whole state.
+ */
+export function isKeyList(keys: unknown): keys is string[] {
+  return Array.isArray(keys) && keys.every((key) => typeof key === "string")
+}
+
+function redactStateKeys(keys: unknown, parsed: ParsedRules, statePath: string): unknown {
+  if (!isKeyList(keys)) return redactWithParsed(keys, parsed, statePath)
+  // Anchoring the list itself would mask names under "vault.*" that a state snapshot shows.
+  return isRedactedStatePath(statePath, parsed) ? REDACTED : redactWithParsed(keys, parsed)
+}
+
+/** Redact a Redux state diff, where each entry's path names its bare values. */
+function redactDiff(diff: unknown, parsed: ParsedRules): unknown {
+  const redacted = redactWithParsed(diff, parsed)
+  if (Array.isArray(diff) && Array.isArray(redacted)) {
+    redacted.forEach((entry, i) => {
+      const statePath = normalizeStatePath(diff[i]?.path)
+      reanchorField(diff[i], entry, "value", statePath, parsed)
+      reanchorField(diff[i], entry, "oldValue", statePath, parsed)
+    })
+  }
+  return redacted
+}
+
+/** Redact MST action args, which hold state relative to the node at the action's path. */
+function redactMstArgs(action: Record<string, any>, parsed: ParsedRules): unknown {
+  const nodePath = mstPathToStatePath(action.path)
+  const redactArg = (arg: unknown) => redactWithParsed(arg, parsed, nodePath)
+
+  if (action.name !== "@APPLY_PATCHES") return action.args.map(redactArg)
+
+  return action.args.map((patches: unknown) => {
+    const redacted = redactArg(patches)
+    if (Array.isArray(patches) && Array.isArray(redacted)) {
+      redacted.forEach((patch, i) => {
+        const statePath = mstPathToStatePath(`${action.path}${patches[i]?.path ?? ""}`)
+        reanchorField(patches[i], patch, "value", statePath, parsed)
+      })
+    }
+    return redacted
+  })
 }
 
 export function createRedactor(
@@ -175,8 +239,10 @@ export function createRedactor(
       const parsed = parsedFor(cmd.clientId)
       if (!parsed) return cmd
 
+      const diff = redactDiff(cmd.diff, parsed)
+
       if (parsed.sensitiveKeysLower.has("payload")) {
-        return { ...cmd, payload: REDACTED } as Command
+        return { ...cmd, diff, payload: REDACTED } as Command
       }
 
       const payload = cmd.payload as any
@@ -191,19 +257,50 @@ export function createRedactor(
             )
           }
         } else if (cmd.type === "state.values.response") {
-          reanchorStateValue(payload, redactedPayload, parsed)
+          reanchorField(payload, redactedPayload, "value", normalizeStatePath(payload.path), parsed)
+        } else if (cmd.type === "state.keys.response") {
+          if ("keys" in payload && redactedPayload.keys !== REDACTED) {
+            redactedPayload.keys = redactStateKeys(
+              payload.keys,
+              parsed,
+              normalizeStatePath(payload.path)
+            )
+          }
+        } else if (cmd.type === "state.backup.response") {
+          reanchorField(payload, redactedPayload, "state", "", parsed)
+        } else if (cmd.type === "state.action.complete") {
+          if ("diff" in payload && redactedPayload.diff !== REDACTED) {
+            redactedPayload.diff = redactDiff(payload.diff, parsed)
+          }
+          const { action } = payload
+          const redactedAction = redactedPayload.action
+          if (
+            isObject(action) &&
+            isObject(redactedAction) &&
+            typeof action.path === "string" &&
+            Array.isArray(action.args) &&
+            redactedAction.args !== REDACTED
+          ) {
+            redactedAction.args = redactMstArgs(action, parsed)
+          }
         } else if (
           cmd.type === "state.values.change" &&
           Array.isArray(payload.changes) &&
           Array.isArray(redactedPayload.changes)
         ) {
           redactedPayload.changes.forEach((entry: unknown, i: number) =>
-            reanchorStateValue(payload.changes[i], entry, parsed)
+            reanchorField(
+              payload.changes[i],
+              entry,
+              "value",
+              normalizeStatePath(payload.changes[i]?.path),
+              parsed
+            )
           )
         }
       }
 
-      return { ...cmd, payload: redactedPayload } as Command
+      return { ...cmd, diff, payload: redactedPayload } as Command
     },
   }
 
@@ -309,6 +406,7 @@ export function redact(data: unknown, rules: McpRedactionRules, currentPath = ""
 }
 
 function redactWithParsed(data: unknown, parsed: ParsedRules, currentPath = ""): unknown {
+  if (currentPath && isRedactedStatePath(currentPath, parsed)) return REDACTED
   return redactValue(data, makeContext(parsed), currentPath)
 }
 
@@ -455,6 +553,19 @@ function redactUrlQueryParams(value: string, sensitiveKeysLower: Set<string>): s
   return base + redactParams(qs, sensitiveKeysLower) + fragment
 }
 
+/**
+ * Whether a rule masks the value at `statePath` or one of its ancestors. The
+ * walk only checks keys below its starting point, so a bare value needs this.
+ */
+function isRedactedStatePath(statePath: string, parsed: ParsedRules): boolean {
+  // Compare whole segments, but as a substring: a key can itself contain dots.
+  const dotted = `.${statePath.toLowerCase()}.`
+  for (const key of parsed.sensitiveKeysLower) {
+    if (dotted.includes(`.${key}.`)) return true
+  }
+  return matchesStatePath(statePath, parsed.statePathPatterns)
+}
+
 function matchesStatePath(currentPath: string, patterns: string[]): boolean {
   for (const pattern of patterns) {
     if (pattern.endsWith(".*")) {
@@ -463,7 +574,7 @@ function matchesStatePath(currentPath: string, patterns: string[]): boolean {
       if (currentPath.startsWith(prefix + ".") && currentPath.length > prefix.length + 1) {
         return true
       }
-    } else if (currentPath === pattern) {
+    } else if (currentPath === pattern || currentPath.startsWith(pattern + ".")) {
       return true
     }
   }

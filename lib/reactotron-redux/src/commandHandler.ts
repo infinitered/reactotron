@@ -35,10 +35,11 @@ export default function createCommandHandler<Client extends ReactotronCore = Rea
           const cleanedState = stateCleaner(reduxStore.getState())
 
           if (!payload.path) {
-            client.stateKeysResponse(
-              null,
-              type === "state.keys.request" ? Object.keys(cleanedState) : cleanedState
-            )
+            if (type === "state.keys.request") {
+              client.stateKeysResponse(null, Object.keys(cleanedState))
+            } else {
+              client.stateValuesResponse(null, cleanedState)
+            }
           } else {
             const filteredObj = pathObject(payload.path, cleanedState)
 

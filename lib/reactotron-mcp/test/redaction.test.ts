@@ -955,3 +955,85 @@ describe("redactCommand() — preserves configured sensitive-key masks", () => {
     expect(() => redactor.redactCommand(cmd)).not.toThrow()
   })
 })
+
+describe("redactCommand() — state shapes anchored at their state path", () => {
+  const config: McpRedactionServerConfig = {
+    ...DEFAULT_SERVER_CONFIG,
+    defaults: { ...DEFAULT_SERVER_CONFIG.defaults, statePathPatterns: ["vault.*", "config.keys"] },
+  }
+  const redactor = createRedactor({ connections: [] } as any, config)
+  const redactPayload = (type: string, payload: unknown) =>
+    redactor.redactCommand({ type, payload } as any).payload as any
+
+  test.each([
+    ["a sensitive key", "user.password"],
+    ["a sensitive key in another case", "user.Password"],
+    ["a descendant of a sensitive key", "session.user.id"],
+    ["a wildcard pattern", "vault.pin"],
+    ["an exact pattern", "config.keys"],
+    ["a descendant of an exact pattern", "config.keys.maps"],
+  ])("masks a bare value whose path is %s", (_, path) => {
+    expect(redactor.redactState("raw", undefined, path)).toBe(REDACTED)
+    expect(redactPayload("state.values.response", { path, value: "raw" }).value).toBe(REDACTED)
+  })
+
+  test("leaves a bare value alone when only part of a path segment matches", () => {
+    expect(redactor.redactState("raw", undefined, "user.passwordHint")).toBe("raw")
+    expect(redactor.redactState("raw", undefined, "config.keysCount")).toBe("raw")
+  })
+
+  test("masks a dotted sensitive key that a wildcard subscription put in the path", () => {
+    const dotted = createRedactor({ connections: [] } as any, {
+      ...config,
+      defaults: { ...config.defaults, sensitiveKeys: ["com.app.pin"] },
+    })
+    expect(dotted.redactState("raw", undefined, "storage.com.app.pin")).toBe(REDACTED)
+  })
+
+  test("masks key names only where the whole subtree is masked", () => {
+    const keysAt = (path: string | null, keys: unknown) =>
+      redactPayload("state.keys.response", { path, keys, valid: true }).keys
+
+    expect(keysAt("vault", ["pin"])).toEqual(["pin"])
+    expect(keysAt(null, ["user", "vault"])).toEqual(["user", "vault"])
+    expect(keysAt("session", ["ada@example.com"])).toBe(REDACTED)
+    expect(keysAt("config.keys", ["maps"])).toBe(REDACTED)
+  })
+
+  test("masks MST snapshots and patches in action args", () => {
+    const argsOf = (name: string, path: string, args: unknown[]) =>
+      redactPayload("state.action.complete", { name, action: { name, path, args } }).action.args
+
+    expect(argsOf("@APPLY_SNAPSHOT", "", [{ vault: { pin: "raw" } }])).toEqual([
+      { vault: { pin: REDACTED } },
+    ])
+    expect(argsOf("@APPLY_SNAPSHOT", "/vault", [{ pin: "raw" }])).toEqual([{ pin: REDACTED }])
+    expect(
+      argsOf("@APPLY_PATCHES", "/user", [
+        [
+          { op: "replace", path: "/password", value: "raw" },
+          { op: "replace", path: "/name", value: "Ada" },
+        ],
+      ])
+    ).toEqual([
+      [
+        { op: "replace", path: "/password", value: REDACTED },
+        { op: "replace", path: "/name", value: "Ada" },
+      ],
+    ])
+  })
+
+  test("masks a diff sent beside the payload", () => {
+    const diff = [{ type: "CHANGE", path: ["user", "password"], value: "raw", oldValue: "old" }]
+    const result = redactor.redactCommand({ type: "state.action.complete", payload: {}, diff } as any)
+    expect(result.diff).toEqual([
+      { type: "CHANGE", path: ["user", "password"], value: REDACTED, oldValue: REDACTED },
+    ])
+  })
+
+  test("does not throw on malformed state.action.complete payload with __proto__.action", () => {
+    const payload = JSON.parse('{"__proto__":{"action":{"path":"/user","args":[]}}}')
+
+    expect(() => redactPayload("state.action.complete", payload)).not.toThrow()
+  })
+})

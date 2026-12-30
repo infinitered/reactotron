@@ -6,7 +6,7 @@ import { promises as fsPromises } from "fs"
 import { extname } from "path"
 
 import { MAX_RESPONSE_CHARS, safeSerialize } from "./serialization"
-import { createRedactor, type McpRedactionServerConfig } from "./redaction"
+import { createRedactor, isKeyList, type McpRedactionServerConfig } from "./redaction"
 
 /** Extract width/height from PNG or JPEG buffer */
 function getImageSize(buf: Buffer, ext: string): { width: number; height: number } | null {
@@ -189,17 +189,20 @@ export function registerTools(
       (cmd) =>
         cmd.type === "state.keys.response" &&
         cmd.clientId === clientId &&
+        isKeyList((cmd.payload as any)?.keys) &&
         ((cmd.payload as any)?.path ?? "") === path
     )
     server.send("state.keys.request", { path }, clientId)
 
     const cmd = await responsePromise
     if (cmd) {
+      const redactor = createRedactor(server, serverRedactionConfig)
+      const payload = redactor.redactCommand(cmd).payload as any
       return textResult({
         status: "success",
-        path: (cmd.payload as any)?.path ?? path,
-        keys: (cmd.payload as any)?.keys ?? [],
-        valid: (cmd.payload as any)?.valid ?? true,
+        path: payload?.path ?? path,
+        keys: payload?.keys ?? [],
+        valid: payload?.valid ?? true,
       })
     }
     return textResult({ status: "no_response", message: "The app did not respond to the keys request. It likely doesn't have a state management plugin (Redux or MST) configured in Reactotron." })

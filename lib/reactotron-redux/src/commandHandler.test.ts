@@ -129,6 +129,27 @@ describe("commandHandler", () => {
     expect(reactotronMock.stateKeysResponse).toHaveBeenCalledWith("topLevel2.here.nested", [])
   })
 
+  it("should handle a 'state.values.request' command type for no path", () => {
+    const reactotronMock = {
+      ...defaultReactotronMock,
+      reduxStore: {
+        getState: jest.fn().mockReturnValue({ topLevel: { here: true } }),
+        subscribe: jest.fn(),
+      },
+      stateKeysResponse: jest.fn(),
+      stateValuesResponse: jest.fn(),
+    }
+
+    const commandHandler = createCommandHandler(reactotronMock, defaultPluginConfig, () => {})
+
+    commandHandler({ type: "state.values.request", payload: { path: "" } })
+
+    expect(reactotronMock.stateValuesResponse).toHaveBeenCalledWith(null, {
+      topLevel: { here: true },
+    })
+    expect(reactotronMock.stateKeysResponse).not.toHaveBeenCalled()
+  })
+
   it("should handle a 'state.values.request' command type for a single level", () => {
     const reactotronMock = {
       ...defaultReactotronMock,
