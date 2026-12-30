@@ -1015,7 +1015,7 @@ describe("per-client redaction across multiple connected apps", () => {
     }
   })
 
-  test("preserves pathSegments/iterablePaths and redacts whole-store '*' state.values.change entries", async () => {
+  test("strips subscription copy metadata and redacts whole-store '*' state.values.change entries", async () => {
     const app = await connectMockApp(relayPort, "Pr1635App", {
       additionalRules: { statePathPatterns: ["auth.tokens.*"] },
     })
@@ -1041,8 +1041,8 @@ describe("per-client redaction across multiple connected apps", () => {
       expect(subText).not.toContain("whole-store-secret")
       const subData = JSON.parse(subText)
       expect(subData.changes[0].changes[0].value.auth.tokens.access).toBe("[REDACTED]")
-      expect(subData.changes[0].changes[0].pathSegments).toEqual([])
-      expect(subData.changes[0].changes[0].iterablePaths).toEqual([["items"]])
+      expect(subData.changes[0].changes[0].pathSegments).toBeUndefined()
+      expect(subData.changes[0].changes[0].iterablePaths).toBeUndefined()
     } finally {
       app.close()
     }
