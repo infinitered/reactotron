@@ -2,6 +2,13 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [3.4.0](https://github.com/infinitered/reactotron/compare/reactotron-redux@3.3.1...reactotron-redux@3.4.0) (2026-12-30)
+
+
+### Features
+
+* **state:** copy subscription paths and values ([#1635](https://github.com/infinitered/reactotron/issues/1635)) ([eadae5d](https://github.com/infinitered/reactotron/commit/eadae5d06d6c1415dc630b28345cb958ee75c76c)), closes [#1113](https://github.com/infinitered/reactotron/issues/1113)
+
 ### [3.3.1](https://github.com/infinitered/reactotron/compare/reactotron-redux@3.3.0...reactotron-redux@3.3.1) (2026-12-30)
 
 
