@@ -213,10 +213,12 @@ export function registerResources(
       commandBuffer.filter((c) => c.type === "state.values.change"),
       server
     ).map((c) => {
-      const redacted = redactor.redactCommand(c)
-      return redacted.payload && typeof redacted.payload === "object"
-        ? { date: redacted.date, clientId: redacted.clientId, ...(redacted.payload as Record<string, unknown>) }
-        : { date: redacted.date, clientId: redacted.clientId, payload: redacted.payload }
+      const { date, clientId, payload } = redactor.redactCommand(c)
+      return {
+        date,
+        clientId,
+        ...(payload && typeof payload === "object" ? payload : { payload }),
+      }
     })
     return json(uri, {
       _meta: meta,

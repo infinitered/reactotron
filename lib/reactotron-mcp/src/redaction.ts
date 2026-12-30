@@ -129,6 +129,18 @@ function normalizeStatePath(path: unknown): string {
   return path
 }
 
+function isObject(value: unknown): value is Record<string, any> {
+  return value !== null && typeof value === "object"
+}
+
+/** Re-redact `value` with paths anchored at the entry's state path, not the payload root. */
+function reanchorStateValue(original: unknown, redacted: unknown, parsed: ParsedRules): void {
+  if (!isObject(original) || !isObject(redacted)) return
+  if ("value" in original && redacted.value !== REDACTED) {
+    redacted.value = redactWithParsed(original.value, parsed, normalizeStatePath(original.path))
+  }
+}
+
 export function createRedactor(
   server: ReactotronServer,
   serverRedactionConfig: McpRedactionServerConfig,
@@ -167,63 +179,24 @@ export function createRedactor(
         return { ...cmd, payload: REDACTED } as Command
       }
 
-      const redactedPayloadVal = redactWithParsed(cmd.payload, parsed)
-      const payload = cmd.payload as Record<string, unknown> | null | undefined
-      if (
-        !payload ||
-        typeof payload !== "object" ||
-        !redactedPayloadVal ||
-        typeof redactedPayloadVal !== "object"
-      ) {
-        return { ...cmd, payload: redactedPayloadVal } as Command
-      }
+      const payload = cmd.payload as any
+      const redactedPayload = redactWithParsed(payload, parsed) as any
 
-      const redactedPayload = redactedPayloadVal as Record<string, unknown>
-
-      if (cmd.type === "asyncStorage.mutation") {
-        if ("data" in payload && redactedPayload.data !== REDACTED) {
-          redactedPayload.data = redactWithParsed(
-            redactAsyncStorageWithParsed(payload.data, parsed),
-            parsed
+      if (isObject(payload) && isObject(redactedPayload)) {
+        if (cmd.type === "asyncStorage.mutation") {
+          if ("data" in payload && redactedPayload.data !== REDACTED) {
+            redactedPayload.data = redactWithParsed(
+              redactAsyncStorageWithParsed(payload.data, parsed),
+              parsed
+            )
+          }
+        } else if (cmd.type === "state.values.response") {
+          reanchorStateValue(payload, redactedPayload, parsed)
+        } else if (cmd.type === "state.values.change" && Array.isArray(redactedPayload.changes)) {
+          redactedPayload.changes.forEach((entry: unknown, i: number) =>
+            reanchorStateValue(payload.changes[i], entry, parsed)
           )
         }
-        return { ...cmd, payload: redactedPayload } as Command
-      }
-
-      if (cmd.type === "state.values.response") {
-        if ("value" in payload && redactedPayload.value !== REDACTED) {
-          const statePath = normalizeStatePath(payload.path)
-          redactedPayload.value = redactWithParsed(payload.value, parsed, statePath)
-        }
-        return { ...cmd, payload: redactedPayload } as Command
-      }
-
-      if (
-        cmd.type === "state.values.change" &&
-        Array.isArray(payload.changes) &&
-        Array.isArray(redactedPayload.changes)
-      ) {
-        redactedPayload.changes = payload.changes.map((entry: unknown, i: number) => {
-          const redactedEntry = (redactedPayload.changes as unknown[])[i]
-          if (
-            entry &&
-            typeof entry === "object" &&
-            !Array.isArray(entry) &&
-            redactedEntry &&
-            typeof redactedEntry === "object" &&
-            !Array.isArray(redactedEntry)
-          ) {
-            const change = entry as Record<string, unknown>
-            const redactedChange = redactedEntry as Record<string, unknown>
-            if ("value" in change && redactedChange.value !== REDACTED) {
-              const changePath = normalizeStatePath(change.path)
-              redactedChange.value = redactWithParsed(change.value, parsed, changePath)
-            }
-            return redactedChange
-          }
-          return redactedEntry
-        })
-        return { ...cmd, payload: redactedPayload } as Command
       }
 
       return { ...cmd, payload: redactedPayload } as Command
@@ -356,14 +329,12 @@ function redactValue(data: unknown, ctx: RedactionContext, currentPath: string):
   if (Array.isArray(data)) {
     if (ctx.seen.has(data)) return [REDACTED]
     ctx.seen.add(data)
-    try {
-      if (!ctx.parsed.trackPaths) {
-        return data.map((item) => redactValue(item, ctx, ""))
-      }
-      return data.map((item, i) => redactValue(item, ctx, currentPath ? `${currentPath}.${i}` : String(i)))
-    } finally {
-      ctx.seen.delete(data)
-    }
+    const items = data.map((item, i) => {
+      if (!ctx.parsed.trackPaths) return redactValue(item, ctx, "")
+      return redactValue(item, ctx, currentPath ? `${currentPath}.${i}` : String(i))
+    })
+    ctx.seen.delete(data)
+    return items
   }
 
   return redactObject(data as Record<string, unknown>, ctx, currentPath)
@@ -377,34 +348,31 @@ function redactObject(
   if (ctx.seen.has(obj)) return { _circular: REDACTED }
   ctx.seen.add(obj)
 
-  try {
-    const result: Record<string, unknown> = {}
-    const sensitiveKeysLower = ctx.parsed.sensitiveKeysLower
-    const trackPaths = ctx.parsed.trackPaths
+  const result: Record<string, unknown> = {}
+  const sensitiveKeysLower = ctx.parsed.sensitiveKeysLower
+  const trackPaths = ctx.parsed.trackPaths
 
-    for (const [key, value] of Object.entries(obj)) {
-      // Common case first — most keys aren't path-pattern matches.
-      if (sensitiveKeysLower.has(key.toLowerCase())) {
+  for (const [key, value] of Object.entries(obj)) {
+    // Common case first — most keys aren't path-pattern matches.
+    if (sensitiveKeysLower.has(key.toLowerCase())) {
+      result[key] = REDACTED
+      continue
+    }
+
+    if (trackPaths) {
+      const childPath = currentPath ? `${currentPath}.${key}` : key
+      if (matchesStatePath(childPath, ctx.parsed.statePathPatterns)) {
         result[key] = REDACTED
         continue
       }
-
-      if (trackPaths) {
-        const childPath = currentPath ? `${currentPath}.${key}` : key
-        if (matchesStatePath(childPath, ctx.parsed.statePathPatterns)) {
-          result[key] = REDACTED
-          continue
-        }
-        result[key] = redactValue(value, ctx, childPath)
-      } else {
-        result[key] = redactValue(value, ctx, "")
-      }
+      result[key] = redactValue(value, ctx, childPath)
+    } else {
+      result[key] = redactValue(value, ctx, "")
     }
-
-    return result
-  } finally {
-    ctx.seen.delete(obj)
   }
+
+  ctx.seen.delete(obj)
+  return result
 }
 
 function redactStringValue(value: string, ctx: RedactionContext): string {

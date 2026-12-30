@@ -120,10 +120,12 @@ export function registerTools(
 
     const redactor = createRedactor(server, serverRedactionConfig)
     const confirmed = (await confirmationPromise) !== null
-    if (confirmed) {
-      return textResult({ status: "dispatched", action: redactor.redact(action, clientId), confirmed: true })
-    }
-    return textResult({ status: "dispatched", action: redactor.redact(action, clientId), confirmed: false, note: "Action was sent but no confirmation received. The app may not have the Redux plugin configured." })
+    return textResult({
+      status: "dispatched",
+      action: redactor.redact(action, clientId),
+      confirmed,
+      ...(confirmed ? {} : { note: "Action was sent but no confirmation received. The app may not have the Redux plugin configured." }),
+    })
   })
 
   mcp.registerTool("request_state", {
@@ -156,9 +158,8 @@ export function registerTools(
     const cmd = await responsePromise
     if (cmd) {
       const stateValue = cmd.payload?.value ?? cmd.payload
-      const replyPath = typeof (cmd.payload as any)?.path === "string" ? (cmd.payload as any).path : path
       const redactor = createRedactor(server, serverRedactionConfig)
-      const redactedState = redactor.redactState(stateValue, clientId, replyPath)
+      const redactedState = redactor.redactState(stateValue, clientId, path)
       return textResult(
         { status: "success", state: redactedState },
         "State response is too large. Use request_state with a more specific path (e.g. 'user.profile') to narrow the response. Use request_state_keys to explore the state shape."
@@ -255,7 +256,6 @@ export function registerTools(
     const { clientId, error } = resolveClientId(server, args.clientId)
     if (error) return textResult({ status: "error", message: error })
 
-    const redactor = createRedactor(server, serverRedactionConfig)
     const commands = (server.customCommands?.get(clientId) ?? []).map((c) => ({
       id: c.id,
       command: c.command,
@@ -268,6 +268,7 @@ export function registerTools(
       return textResult({ status: "none", message: "No custom commands registered by the app." })
     }
 
+    const redactor = createRedactor(server, serverRedactionConfig)
     return textResult({ status: "success", commands: redactor.redact(commands, clientId) })
   })
 
