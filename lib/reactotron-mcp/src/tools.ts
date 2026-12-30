@@ -256,20 +256,22 @@ export function registerTools(
     const { clientId, error } = resolveClientId(server, args.clientId)
     if (error) return textResult({ status: "error", message: error })
 
-    const commands = (server.customCommands?.get(clientId) ?? []).map((c) => ({
-      id: c.id,
-      command: c.command,
-      title: c.title,
-      description: c.description,
-      ...(c.args ? { args: c.args } : {}),
-    }))
-
-    if (commands.length === 0) {
+    const registered = server.customCommands?.get(clientId) ?? []
+    if (registered.length === 0) {
       return textResult({ status: "none", message: "No custom commands registered by the app." })
     }
 
     const redactor = makeRedactor()
-    return textResult({ status: "success", commands: redactor.redact(commands, clientId) })
+    // Redact each one as the event that registered it, so the list never shows more than the timeline.
+    const commands = registered.map(({ connectionId, ...payload }) =>
+      redactor.redactCommand({
+        type: "customCommand.register",
+        clientId,
+        connectionId,
+        payload,
+      } as Command).payload
+    )
+    return textResult({ status: "success", commands })
   })
 
   mcp.registerTool("show_overlay", {

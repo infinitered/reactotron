@@ -628,10 +628,17 @@ describe("parameter names and URL fragments", () => {
     ["https://x.test/?a=1#/cb?access_token=pin", `https://x.test/?a=1#/cb?access_token=${REDACTED}`],
     ["https://x.test/#/access_token=pin&a=1", `https://x.test/#/access_token=${REDACTED}&a=1`],
     ["#access_token=pin?pin#pin&a=1", `#access_token=${REDACTED}&a=1`],
+    // Nothing marks where a value with a space in it ends.
     [
       "redirected to https://x.test/cb#access_token=pin after login",
-      `redirected to https://x.test/cb#access_token=${REDACTED} after login`,
+      `redirected to https://x.test/cb#access_token=${REDACTED}`,
     ],
+    ["https://x.test/?password=correct horse&a=1", `https://x.test/?password=${REDACTED}&a=1`],
+    ["https://x.test/?password=Bearer abcdef", `https://x.test/?password=${REDACTED}`],
+    ["#access_token=Bearer abcdef", `#access_token=${REDACTED}`],
+    ["https://x.test/?password=correct horse#battery", `https://x.test/?password=${REDACTED}`],
+    ["https://x.test/?credit card=pin&a=1", `https://x.test/?credit card=${REDACTED}&a=1`],
+    ["opened https://x.test/?a=1 password=pin", `opened https://x.test/?a=1 password=${REDACTED}`],
     ["password=correct horse battery staple", `password=${REDACTED}`],
     [
       "user=alice&password=correct horse battery staple&ok=1",
@@ -1428,5 +1435,105 @@ describe("pruneSeenConnections()", () => {
       pin: REDACTED,
       ok: 1,
     })
+  })
+})
+
+describe("redactCommand() — rules written against the whole command", () => {
+  const redactor = (rules: McpRedactionRules) =>
+    createRedactor({ connections: [] } as any, { ...DEFAULT_SERVER_CONFIG, defaults: rules })
+
+  test("applies a payload.* state path rule", () => {
+    const command = { type: "log", payload: { message: { pin: "1234" } } }
+    const result = redactor({ statePathPatterns: ["payload.message.pin"] }).redactCommand(
+      command as any
+    )
+    expect(result.payload).toEqual({ message: { pin: REDACTED } })
+  })
+
+  test("applies key rules to every field of the command", () => {
+    const command = { type: "log", payload: {}, diff: [{ path: ["a"], value: "raw" }] }
+    expect(redactor({ sensitiveKeys: ["diff"] }).redactCommand(command as any).diff).toBe(REDACTED)
+
+    const important = { type: "log", payload: {}, important: { password: "raw" } }
+    expect(
+      redactor({ sensitiveKeys: ["password"] }).redactCommand(important as any).important
+    ).toEqual({ password: REDACTED })
+  })
+
+  test.each([
+    ["the command", "payload.value.pin"],
+    ["the payload", "value.pin"],
+    ["the state tree", "vault.pin"],
+  ])("applies a path rule anchored at %s to state data", (_, pattern) => {
+    const value = { pin: "1234", name: "Ada" }
+    const command = { type: "state.values.response", payload: { path: "vault", value } }
+    const result = redactor({ statePathPatterns: [pattern] }).redactCommand(command as any)
+    expect((result.payload as any).value).toEqual({ pin: REDACTED, name: "Ada" })
+  })
+
+  test("a mask from one anchor does not hide a pair's key from another", () => {
+    const value = [["a", "raw"], ["pin", "1234"]]
+    const command = { type: "state.values.response", payload: { path: "vault", value } }
+    const rules = { statePathPatterns: ["payload.value.0", "vault.pin"] }
+    expect((redactor(rules).redactCommand(command as any).payload as any).value).toEqual([
+      REDACTED,
+      ["pin", REDACTED],
+    ])
+  })
+})
+
+describe("redactCommand() — MST action with a malformed path", () => {
+  const redactor = createRedactor({ connections: [] } as any, DEFAULT_SERVER_CONFIG)
+  const args = [[{ op: "replace", path: "/password", value: "raw" }]]
+  const redactAction = (action: object) =>
+    (redactor.redactCommand({ type: "state.action.complete", payload: { action } } as any) as any)
+      .payload.action
+
+  test.each([
+    ["a path that is not a string", { name: "@APPLY_PATCHES", path: {}, args }],
+    ["patches with no path", { name: "@APPLY_PATCHES", args }],
+    ["a snapshot with no path", { name: "@APPLY_SNAPSHOT", args: [{ vault: "raw" }] }],
+    ["a named action with a null path", { name: "setVault", path: null, args: ["raw"] }],
+  ])("masks the args: %s", (_, action) => {
+    expect(redactAction(action).args).toBe(REDACTED)
+  })
+
+  test("leaves the args of an action that was never an MST one", () => {
+    expect(redactAction({ type: "cli/run", args: ["a"] }).args).toEqual(["a"])
+  })
+})
+
+describe("connection rules after pruning or out-of-order introductions", () => {
+  const value = { old: "previous", pin: "1234" }
+  const masked = { old: REDACTED, pin: REDACTED }
+  const withKey = (id: number, key: string): [number, SeenConnection] => [
+    id,
+    { id, clientId: "app", mcpRedaction: { additionalRules: { sensitiveKeys: [key] } } },
+  ]
+
+  test("a late event from a pruned connection keeps a later connection's rules", () => {
+    const seen = new Map([withKey(1, "old"), withKey(2, "pin")])
+    const pruned = new Map<string, McpRedactionConfig>()
+    pruneSeenConnections(seen, [], [{ connectionId: 2 } as any], pruned)
+
+    const redactor = createRedactor({ connections: [] } as any, DEFAULT_SERVER_CONFIG, seen, pruned)
+    expect(redactor.redact(value, "app", 1)).toEqual(masked)
+  })
+
+  test("a socket that opened first but introduced itself last still adds its rules", () => {
+    // The map is in introduction order; ids are in the order the sockets opened.
+    const seen = new Map<number, SeenConnection>([
+      [2, { id: 2, clientId: "app" }],
+      withKey(1, "pin"),
+    ])
+    const redactor = createRedactor({ connections: [] } as any, DEFAULT_SERVER_CONFIG, seen)
+    expect((redactor.redact(value, "app", 2) as any).pin).toBe(REDACTED)
+
+    pruneSeenConnections(seen, [], [{ connectionId: 2 } as any], new Map())
+    expect([...seen.keys()]).toEqual([2, 1])
+
+    // Connection 2 introduced itself first, so events from 1 never need its rules.
+    pruneSeenConnections(seen, [], [{ connectionId: 1 } as any], new Map())
+    expect([...seen.keys()]).toEqual([1])
   })
 })

@@ -97,7 +97,14 @@ export default class Server {
    */
   customCommands: Map<
     string,
-    { id: number; command: string; title?: string; description?: string; args?: any[] }[]
+    {
+      id: number
+      connectionId: number
+      command: string
+      title?: string
+      description?: string
+      args?: any[]
+    }[]
   > = new Map()
 
   /**
@@ -329,6 +336,7 @@ export default class Server {
           const list = this.customCommands.get(fullCommand.clientId) ?? []
           list.push({
             id: payload.id,
+            connectionId: thisConnectionId,
             command: payload.command,
             title: payload.title,
             description: payload.description,

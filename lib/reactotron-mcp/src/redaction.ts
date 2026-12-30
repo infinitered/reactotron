@@ -169,7 +169,19 @@ function redactAtStatePath(data: unknown, parsed: ParsedRules, statePath: string
   return statePath === null ? REDACTED : redactWithParsed(data, parsed, statePath)
 }
 
-/** Re-redact `field` with paths anchored at `statePath`, not the payload root. */
+/**
+ * Combine two redactions of the same data, so a value that either one masked stays masked.
+ * Where strings differ, `b` wins, so `b` must be the redaction that applied path rules throughout.
+ */
+function mergeMasks(a: unknown, b: unknown): unknown {
+  if (a === REDACTED || b === REDACTED) return REDACTED
+  // Both redactions keep the same Date instance, which must not be walked as an object.
+  if (a === b || !isObject(a) || !isObject(b)) return b
+  if (Array.isArray(b)) return b.map((item, i) => mergeMasks(a[i], item))
+  return Object.fromEntries(Object.entries(b).map(([key, value]) => [key, mergeMasks(a[key], value)]))
+}
+
+/** Also redact `field` with paths anchored at `statePath`, not only the payload root. */
 function reanchorField(
   original: unknown,
   redacted: unknown,
@@ -179,7 +191,10 @@ function reanchorField(
 ): void {
   if (!isObject(original) || !isObject(redacted)) return
   if (field in original && redacted[field] !== REDACTED) {
-    redacted[field] = redactAtStatePath(original[field], parsed, statePath)
+    redacted[field] = mergeMasks(
+      redacted[field],
+      redactAtStatePath(original[field], parsed, statePath)
+    )
   }
 }
 
@@ -217,8 +232,18 @@ function redactDiff(diff: unknown, parsed: ParsedRules): unknown {
   return redacted
 }
 
+/** Whether an action came from MST, even when its path is malformed or missing. */
+function isMstAction(action: Record<string, any>): boolean {
+  return (
+    action.path !== undefined ||
+    action.name === "@APPLY_PATCHES" ||
+    action.name === "@APPLY_SNAPSHOT"
+  )
+}
+
 /** Redact MST action args, which hold state relative to the node at the action's path. */
 function redactMstArgs(action: Record<string, any>, parsed: ParsedRules): unknown {
+  if (typeof action.path !== "string") return REDACTED
   const nodePath = mstPathToStatePath(action.path)
   const redactArg = (arg: unknown) => redactWithParsed(arg, parsed, nodePath)
 
@@ -259,6 +284,9 @@ function mergePrunedConfig(
  * Drop disconnected entries from `seenConnections` once no buffered command
  * references them or an earlier connection of the same app, folding their
  * rules into `prunedConfigs` so late events from replaced sockets stay covered.
+ *
+ * `seenConnections` must be in the order the apps introduced themselves. Ids do not
+ * give that order, because the relay assigns an id as soon as a socket opens.
  */
 export function pruneSeenConnections(
   seenConnections: Map<number, SeenConnection>,
@@ -267,32 +295,20 @@ export function pruneSeenConnections(
   prunedConfigs?: Map<string, McpRedactionConfig>,
 ): void {
   const activeIds = new Set(activeConnections.map((c) => c.id))
-  const minBufferedIdByClient = new Map<string, number>()
-
-  for (const cmd of commandBuffer) {
-    const connId = (cmd as { connectionId?: number }).connectionId
-    if (connId === undefined) continue
-    const sender = seenConnections.get(connId)
-    if (!sender) continue
-    const prev = minBufferedIdByClient.get(sender.clientId)
-    if (prev === undefined || connId < prev) {
-      minBufferedIdByClient.set(sender.clientId, connId)
-    }
-  }
+  const bufferedIds = new Set(commandBuffer.map((cmd) => cmd.connectionId))
+  const bufferedClients = new Set<string>()
 
   for (const [id, conn] of seenConnections) {
-    if (activeIds.has(id)) continue
-    const minId = minBufferedIdByClient.get(conn.clientId)
-    if (minId === undefined || id < minId) {
-      if (prunedConfigs) {
-        const prev = prunedConfigs.get(conn.clientId)
-        prunedConfigs.set(
-          conn.clientId,
-          prev ? mergePrunedConfig(prev, conn.mcpRedaction) : mergePrunedConfig(conn.mcpRedaction, conn.mcpRedaction)
-        )
-      }
-      seenConnections.delete(id)
+    if (bufferedIds.has(id)) bufferedClients.add(conn.clientId)
+    if (activeIds.has(id) || bufferedClients.has(conn.clientId)) continue
+    if (prunedConfigs) {
+      const prev = prunedConfigs.get(conn.clientId)
+      prunedConfigs.set(
+        conn.clientId,
+        prev ? mergePrunedConfig(prev, conn.mcpRedaction) : mergePrunedConfig(conn.mcpRedaction, conn.mcpRedaction)
+      )
     }
+    seenConnections.delete(id)
   }
 }
 
@@ -307,19 +323,27 @@ export function createRedactor(
   /**
    * An event gets the rules of the connection that sent it plus those of the
    * app's later connections, so a reconnect can add rules but never drop them.
+   * A pruned sender's place in that order is gone, so its events get them all.
    */
   function rulesFor(clientId?: string, connectionId?: number): McpRedactionRules | null {
     const sender = connectionId === undefined ? undefined : seenConnections.get(connectionId)
-    if (!sender) {
-      const current = resolveEffectiveRules(serverRedactionConfig, getClientRedactionConfig(server, clientId))
-      const prunedConfig = connectionId !== undefined && clientId ? prunedConfigs.get(clientId) : undefined
-      if (!prunedConfig) return current
-      const pruned = resolveEffectiveRules(serverRedactionConfig, prunedConfig)
-      return current && pruned ? mergeRules(current, pruned) : current ?? pruned
+    const appId = sender ? sender.clientId : clientId
+    const connections = [...seenConnections.values()].filter((c) => c.clientId === appId)
+
+    let configs: (McpRedactionConfig | undefined)[]
+    if (sender) {
+      configs = connections.slice(connections.indexOf(sender)).map((c) => c.mcpRedaction)
+    } else {
+      configs = [getClientRedactionConfig(server, clientId)]
+      if (connectionId !== undefined && clientId) {
+        configs.push(...connections.map((c) => c.mcpRedaction))
+        const pruned = prunedConfigs.get(clientId)
+        if (pruned) configs.push(pruned)
+      }
     }
-    return [...seenConnections.values()]
-      .filter((c) => c.clientId === sender.clientId && c.id >= sender.id)
-      .map((c) => resolveEffectiveRules(serverRedactionConfig, c.mcpRedaction))
+
+    return configs
+      .map((config) => resolveEffectiveRules(serverRedactionConfig, config))
       .reduce((a, b) => (a && b ? mergeRules(a, b) : a ?? b))
   }
 
@@ -350,46 +374,45 @@ export function createRedactor(
       const parsed = parsedFor(cmd.clientId, cmd.connectionId)
       if (!parsed) return cmd
 
-      const diff = redactDiff(cmd.diff, parsed)
-
-      if (parsed.sensitiveKeysLower.has("payload")) {
-        return { ...cmd, diff, payload: REDACTED } as Command
-      }
-
       const payload = cmd.payload
       const redactedPayload = redactWithParsed(payload, parsed)
 
       if (isObject(payload) && isObject(redactedPayload)) {
         if (cmd.type === "asyncStorage.mutation") {
           if ("data" in payload && redactedPayload.data !== REDACTED) {
-            redactedPayload.data = redactAsyncStorageMutation(payload.data, parsed)
+            redactedPayload.data = mergeMasks(
+              redactedPayload.data,
+              redactAsyncStorageMutation(payload.data, parsed)
+            )
           }
         } else if (cmd.type === "state.values.response") {
           reanchorField(payload, redactedPayload, "value", normalizeStatePath(payload.path), parsed)
         } else if (cmd.type === "state.keys.response") {
           if ("keys" in payload && redactedPayload.keys !== REDACTED) {
-            redactedPayload.keys = redactStateKeys(
-              payload.keys,
-              parsed,
-              normalizeStatePath(payload.path)
+            redactedPayload.keys = mergeMasks(
+              redactStateKeys(payload.keys, parsed, normalizeStatePath(payload.path)),
+              redactedPayload.keys
             )
           }
         } else if (cmd.type === "state.backup.response") {
           reanchorField(payload, redactedPayload, "state", "", parsed)
         } else if (cmd.type === "state.action.complete") {
           if ("diff" in payload && redactedPayload.diff !== REDACTED) {
-            redactedPayload.diff = redactDiff(payload.diff, parsed)
+            redactedPayload.diff = mergeMasks(
+              redactDiff(payload.diff, parsed),
+              redactedPayload.diff
+            )
           }
           const { action } = payload
           const redactedAction = redactedPayload.action
           if (
             isObject(action) &&
             isObject(redactedAction) &&
-            typeof action.path === "string" &&
+            isMstAction(action) &&
             Array.isArray(action.args) &&
             redactedAction.args !== REDACTED
           ) {
-            redactedAction.args = redactMstArgs(action, parsed)
+            redactedAction.args = mergeMasks(redactMstArgs(action, parsed), redactedAction.args)
           }
         } else if (
           cmd.type === "state.values.change" &&
@@ -408,7 +431,11 @@ export function createRedactor(
         }
       }
 
-      return { ...cmd, diff, payload: redactedPayload } as Command
+      // A rule can also be written against the whole command, such as "payload.message.pin".
+      return mergeMasks(
+        { ...cmd, diff: redactDiff(cmd.diff, parsed), payload: redactedPayload },
+        redactWithParsed(cmd, parsed)
+      ) as Command
     },
   }
 }
@@ -677,20 +704,22 @@ function isSensitiveParam(
 /**
  * Mask the values of sensitive parameters in a form body, or in the query and
  * fragment of any URL in the text. Everything else keeps its original spelling.
+ *
+ * Whitespace must never end a masked value: "?authorization=Bearer abc" has a
+ * space inside the secret, and nothing tells it apart from prose after a URL.
  */
 function redactParams(value: string, sensitiveKeysLower: Set<string>): string {
   let inQuery = false
   let inFragment = false
   let masking = false
+  /** The text since the last delimiter, or null once it holds a "=". A name can contain spaces. */
+  let nameStart: string | null = ""
 
   return value.split(/([?#&\s])/).map((part) => {
     if (/^\s$/.test(part)) {
-      if (inQuery || inFragment) {
-        masking = false
-        inQuery = false
-        inFragment = false
-        return part
-      }
+      inQuery = false
+      inFragment = false
+      if (nameStart !== null) nameStart += part
       return masking ? "" : part
     }
 
@@ -698,21 +727,25 @@ function redactParams(value: string, sensitiveKeysLower: Set<string>): string {
     if (part === "&" || (part === "#" && inQuery)) masking = false
     if (masking) return ""
 
-    if (part === "?") {
-      inQuery = true
-      inFragment = false
-      return part
+    if (part === "?" || part === "#") {
+      inQuery = part === "?"
+      inFragment = part === "#"
     }
-    if (part === "#") {
-      inQuery = false
-      inFragment = true
+    if (part === "?" || part === "#" || part === "&") {
+      nameStart = ""
       return part
     }
 
     const eqIndex = part.indexOf("=")
-    if (eqIndex === -1) return part
+    if (eqIndex === -1) {
+      if (nameStart !== null) nameStart += part
+      return part
+    }
     const name = part.slice(0, eqIndex)
-    masking = isSensitiveParam(name, sensitiveKeysLower, inFragment)
+    masking =
+      isSensitiveParam(name, sensitiveKeysLower, inFragment) ||
+      (nameStart ? isSensitiveParam(nameStart + name, sensitiveKeysLower, inFragment) : false)
+    nameStart = null
     return masking ? `${name}=${REDACTED}` : part
   }).join("")
 }

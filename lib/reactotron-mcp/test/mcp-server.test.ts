@@ -1237,3 +1237,69 @@ describe("tools with full 500-event commandBuffer", () => {
     }
   })
 })
+
+describe("custom commands and whole-payload rules", () => {
+  async function listArgs(id: number) {
+    const result = await callTool(id, "list_custom_commands", {})
+    return result.commands[0].args
+  }
+
+  function register(app: WebSocket) {
+    app.send(
+      JSON.stringify({
+        type: "customCommand.register",
+        payload: {
+          id: 1,
+          command: "test",
+          args: [{ name: "user", type: "string", placeholder: "user-private" }],
+        },
+      })
+    )
+    return new Promise((r) => setTimeout(r, 100))
+  }
+
+  test.each([
+    "args.0.placeholder",
+    "payload.args.0.placeholder",
+  ])("applies the path rule %s to a command's args", async (pattern) => {
+    const app = await connectMockApp(relayPort, "ArgsApp", {
+      additionalRules: { statePathPatterns: [pattern] },
+    })
+    try {
+      await register(app)
+      expect((await listArgs(1))[0].placeholder).toBe("[REDACTED]")
+    } finally {
+      app.close()
+    }
+  })
+
+  test("keeps the registering connection's rules after a reconnect", async () => {
+    const first = await connectMockApp(relayPort, "ArgsApp", {
+      additionalRules: { sensitiveKeys: ["placeholder"] },
+    })
+    await register(first)
+    // The relay closes replaced sockets through an unbound `close`, which throws.
+    relay.wss.clients.forEach((socket) => (socket.close = socket.close.bind(socket)))
+    const second = await connectMockApp(relayPort, "ArgsApp")
+    try {
+      expect((await listArgs(1))[0].placeholder).toBe("[REDACTED]")
+    } finally {
+      first.close()
+      second.close()
+    }
+  })
+
+  test("reads the timeline when a rule masks the whole payload", async () => {
+    const app = await connectMockApp(relayPort, "PayloadApp", {
+      additionalRules: { sensitiveKeys: ["payload"] },
+    })
+    try {
+      app.send(JSON.stringify({ type: "log", payload: { message: "hello" } }))
+      await new Promise((r) => setTimeout(r, 100))
+      const text = await readResourceText(1, "reactotron://timeline")
+      expect(text).not.toContain("hello")
+    } finally {
+      app.close()
+    }
+  })
+})

@@ -48,7 +48,7 @@ function apiResponsePreview(payload: any): string {
 /** One-line preview of a log command payload. */
 function logPreview(payload: any): string {
   const level = payload?.level ?? "log"
-  let msg = typeof payload?.message === "string" ? payload.message : compactJson(payload?.message)
+  let msg = typeof payload?.message === "string" ? payload.message : (compactJson(payload?.message) ?? "")
   if (msg.length > MAX_PAYLOAD_PREVIEW_CHARS) {
     msg = msg.slice(0, MAX_PAYLOAD_PREVIEW_CHARS) + "..."
   }
