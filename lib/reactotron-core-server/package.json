@@ -1,6 +1,6 @@
 {
   "name": "reactotron-core-server",
-  "version": "4.0.1",
+  "version": "4.1.0",
   "description": "Grants Reactotron servers the ability to talk to a Reactotron client.",
   "author": "Infinite Red",
   "license": "MIT",
