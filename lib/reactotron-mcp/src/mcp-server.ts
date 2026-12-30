@@ -2,7 +2,7 @@ import { createServer as createHttpServer, type Server as HttpServer } from "htt
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js"
 import type ReactotronServer from "reactotron-core-server"
-import type { Command } from "reactotron-core-contract"
+import type { Command, McpRedactionConfig } from "reactotron-core-contract"
 
 import { registerResources } from "./resources"
 import { registerTools } from "./tools"
@@ -62,6 +62,7 @@ export function createMcpServer(
   let commandListener: ((command: Command) => void) | null = null
 
   const seenConnections = new Map<number, SeenConnection>()
+  const prunedConfigs = new Map<string, McpRedactionConfig>()
 
   function rememberConnections() {
     for (const { id, clientId, mcpRedaction } of reactotronServer.connections as SeenConnection[]) {
@@ -76,7 +77,7 @@ export function createMcpServer(
       commandBuffer.push(stripSubscriptionCopyMetadata(command))
       if (commandBuffer.length > BUFFER_SIZE) {
         commandBuffer.shift()
-        pruneSeenConnections(seenConnections, reactotronServer.connections, commandBuffer)
+        pruneSeenConnections(seenConnections, reactotronServer.connections, commandBuffer, prunedConfigs)
       }
     }
     reactotronServer.on("command", commandListener as any)
@@ -89,6 +90,7 @@ export function createMcpServer(
     }
     commandBuffer.length = 0
     seenConnections.clear()
+    prunedConfigs.clear()
   }
 
   /** Create a fresh McpServer instance with all resources/tools registered */
@@ -100,9 +102,9 @@ export function createMcpServer(
     const config = serverRedactionConfig
     const makeRedactor = () => {
       if (seenConnections.size > reactotronServer.connections.length) {
-        pruneSeenConnections(seenConnections, reactotronServer.connections, commandBuffer)
+        pruneSeenConnections(seenConnections, reactotronServer.connections, commandBuffer, prunedConfigs)
       }
-      return createRedactor(reactotronServer, config, seenConnections)
+      return createRedactor(reactotronServer, config, seenConnections, prunedConfigs)
     }
     registerResources(mcp, reactotronServer, commandBuffer, makeRedactor)
     registerTools(mcp, reactotronServer, commandBuffer, makeRedactor)

@@ -632,6 +632,11 @@ describe("parameter names and URL fragments", () => {
       "redirected to https://x.test/cb#access_token=pin after login",
       `redirected to https://x.test/cb#access_token=${REDACTED} after login`,
     ],
+    ["password=correct horse battery staple", `password=${REDACTED}`],
+    [
+      "user=alice&password=correct horse battery staple&ok=1",
+      `user=alice&password=${REDACTED}&ok=1`,
+    ],
   ])("masks %s", (value, expected) => {
     expect(redact(value, rules)).toBe(expected)
   })
@@ -1377,20 +1382,34 @@ describe("redactCommand() — state shapes anchored at their state path", () => 
 })
 
 describe("pruneSeenConnections()", () => {
-  test("drops disconnected connections once their buffered events expire or buffer is cleared, while keeping active and still-referenced ones", () => {
+  test("drops disconnected connections once their buffered events expire or buffer is cleared, while retaining their rules for late events", () => {
     const seen = new Map<number, SeenConnection>([
-      [1, { id: 1, clientId: "app-a" }],
+      [1, { id: 1, clientId: "app-a", mcpRedaction: { additionalRules: { sensitiveKeys: ["pin"] } } }],
       [2, { id: 2, clientId: "app-a" }],
       [3, { id: 3, clientId: "app-a" }],
       [4, { id: 4, clientId: "app-b" }],
     ])
+    const pruned = new Map<string, McpRedactionConfig>()
 
     // Only connection 3 is active; buffer still holds an event from connection 2 (app-a)
-    pruneSeenConnections(seen, [{ id: 3 }], [{ connectionId: 2 } as any])
+    pruneSeenConnections(seen, [{ id: 3 }], [{ connectionId: 2 } as any], pruned)
     expect([...seen.keys()]).toEqual([2, 3])
 
+    // A late event from pruned connection 1 still gets connection 1's rules
+    const server = { connections: [{ id: 3, clientId: "app-a" }] } as any
+    const redactor = createRedactor(server, DEFAULT_SERVER_CONFIG, seen, pruned)
+    expect(redactor.redact({ pin: "1234", ok: 1 }, "app-a", 1)).toEqual({
+      pin: REDACTED,
+      ok: 1,
+    })
+    // Active connection 3 does not inherit pruned connection 1's rules
+    expect(redactor.redact({ pin: "1234", ok: 1 }, "app-a", 3)).toEqual({
+      pin: "1234",
+      ok: 1,
+    })
+
     // Once the buffer is cleared, only active connection 3 remains
-    pruneSeenConnections(seen, [{ id: 3 }], [])
+    pruneSeenConnections(seen, [{ id: 3 }], [], pruned)
     expect([...seen.keys()]).toEqual([3])
   })
 })

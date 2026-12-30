@@ -241,14 +241,30 @@ function redactMstArgs(action: Record<string, any>, parsed: ParsedRules): unknow
   })
 }
 
+function mergePrunedConfig(
+  a: McpRedactionConfig | undefined,
+  b: McpRedactionConfig | undefined,
+): McpRedactionConfig {
+  const additionalRules =
+    a?.additionalRules && b?.additionalRules
+      ? mergeRules(a.additionalRules, b.additionalRules)
+      : a?.additionalRules ?? b?.additionalRules
+  return {
+    ...(additionalRules ? { additionalRules } : {}),
+    disableRedaction: Boolean(a?.disableRedaction) && Boolean(b?.disableRedaction),
+  }
+}
+
 /**
  * Drop disconnected entries from `seenConnections` once no buffered command
- * references them or an earlier connection of the same app.
+ * references them or an earlier connection of the same app, folding their
+ * rules into `prunedConfigs` so late events from replaced sockets stay covered.
  */
 export function pruneSeenConnections(
   seenConnections: Map<number, SeenConnection>,
   activeConnections: ReadonlyArray<{ id: number }>,
   commandBuffer: ReadonlyArray<Command>,
+  prunedConfigs?: Map<string, McpRedactionConfig>,
 ): void {
   const activeIds = new Set(activeConnections.map((c) => c.id))
   const minBufferedIdByClient = new Map<string, number>()
@@ -268,6 +284,13 @@ export function pruneSeenConnections(
     if (activeIds.has(id)) continue
     const minId = minBufferedIdByClient.get(conn.clientId)
     if (minId === undefined || id < minId) {
+      if (prunedConfigs) {
+        const prev = prunedConfigs.get(conn.clientId)
+        prunedConfigs.set(
+          conn.clientId,
+          prev ? mergePrunedConfig(prev, conn.mcpRedaction) : mergePrunedConfig(conn.mcpRedaction, conn.mcpRedaction)
+        )
+      }
       seenConnections.delete(id)
     }
   }
@@ -277,6 +300,7 @@ export function createRedactor(
   server: ReactotronServer,
   serverRedactionConfig: McpRedactionServerConfig,
   seenConnections: ReadonlyMap<number, SeenConnection> = new Map(),
+  prunedConfigs: ReadonlyMap<string, McpRedactionConfig> = new Map(),
 ): Redactor {
   const cache = new Map<string | number, ParsedRules | null>()
 
@@ -287,7 +311,11 @@ export function createRedactor(
   function rulesFor(clientId?: string, connectionId?: number): McpRedactionRules | null {
     const sender = connectionId === undefined ? undefined : seenConnections.get(connectionId)
     if (!sender) {
-      return resolveEffectiveRules(serverRedactionConfig, getClientRedactionConfig(server, clientId))
+      const current = resolveEffectiveRules(serverRedactionConfig, getClientRedactionConfig(server, clientId))
+      const prunedConfig = connectionId !== undefined && clientId ? prunedConfigs.get(clientId) : undefined
+      if (!prunedConfig) return current
+      const pruned = resolveEffectiveRules(serverRedactionConfig, prunedConfig)
+      return current && pruned ? mergeRules(current, pruned) : current ?? pruned
     }
     return [...seenConnections.values()]
       .filter((c) => c.clientId === sender.clientId && c.id >= sender.id)
@@ -657,10 +685,13 @@ function redactParams(value: string, sensitiveKeysLower: Set<string>): string {
 
   return value.split(/([?#&\s])/).map((part) => {
     if (/^\s$/.test(part)) {
-      masking = false
-      inQuery = false
-      inFragment = false
-      return part
+      if (inQuery || inFragment) {
+        masking = false
+        inQuery = false
+        inFragment = false
+        return part
+      }
+      return masking ? "" : part
     }
 
     // A "#" ends a query. In a form or fragment value it is an ordinary character.
