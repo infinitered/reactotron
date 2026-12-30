@@ -198,11 +198,14 @@ export function registerTools(
     if (cmd) {
       const redactor = createRedactor(server, serverRedactionConfig)
       const payload = redactor.redactCommand(cmd).payload as any
+      if (typeof payload !== "object" || payload === null) {
+        return textResult({ status: "success", path, keys: payload })
+      }
       return textResult({
         status: "success",
-        path: payload?.path ?? path,
-        keys: payload?.keys ?? [],
-        valid: payload?.valid ?? true,
+        path: payload.path ?? path,
+        keys: payload.keys ?? [],
+        valid: payload.valid ?? true,
       })
     }
     return textResult({ status: "no_response", message: "The app did not respond to the keys request. It likely doesn't have a state management plugin (Redux or MST) configured in Reactotron." })

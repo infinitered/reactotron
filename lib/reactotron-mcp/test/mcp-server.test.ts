@@ -1314,4 +1314,57 @@ describe("tools with full 500-event commandBuffer", () => {
       app.close()
     }
   })
+
+  test("request_state_keys returns [REDACTED] instead of empty list when payload is masked", async () => {
+    const app = await new Promise<WebSocket>((resolve) => {
+      const ws = new WebSocket(`ws://localhost:${relayPort}`)
+      ws.on("open", () => {
+        ws.send(
+          JSON.stringify({
+            type: "client.intro",
+            payload: {
+              name: "MaskedKeysApp",
+              platform: "ios",
+              platformVersion: "17.0",
+              clientId: "MaskedKeysApp-ios-test",
+              mcpRedaction: {
+                additionalRules: { sensitiveKeys: ["payload"] },
+              },
+            },
+          })
+        )
+        setTimeout(() => resolve(ws), 100)
+      })
+    })
+    try {
+      app.on("message", (raw: Buffer | string) => {
+        const msg = JSON.parse(raw.toString())
+        if (msg.type === "state.keys.request") {
+          app.send(
+            JSON.stringify({
+              type: "state.keys.response",
+              payload: {
+                path: msg.payload?.path ?? "",
+                keys: ["secretKey", "otherKey"],
+                valid: true,
+              },
+            })
+          )
+        }
+      })
+
+      const res = await mcpRequest(mcpPort, {
+        jsonrpc: "2.0",
+        method: "tools/call",
+        id: 207,
+        params: { name: "request_state_keys", arguments: { path: "vault" } },
+      })
+      const data = JSON.parse(parseSSE(res.body).result.content[0].text)
+      expect(data.status).toBe("success")
+      expect(data.path).toBe("vault")
+      expect(data.keys).toBe("[REDACTED]")
+    } finally {
+      app.close()
+    }
+  })
 })
