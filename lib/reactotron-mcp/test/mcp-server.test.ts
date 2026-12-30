@@ -1,4 +1,5 @@
 import { getPort } from "get-port-please"
+import type { McpRedactionConfig } from "reactotron-core-contract"
 import { createServer } from "reactotron-core-server"
 import { createMcpServer } from "../src/mcp-server"
 import WebSocket from "ws"
@@ -45,7 +46,8 @@ function parseSSE(body: string): any {
 // Helper: connect a mock app to the relay
 function connectMockApp(
   relayPort: number,
-  appName = "TestApp"
+  appName = "TestApp",
+  mcpRedaction?: McpRedactionConfig
 ): Promise<WebSocket> {
   return new Promise((resolve) => {
     const ws = new WebSocket(`ws://localhost:${relayPort}`)
@@ -58,6 +60,7 @@ function connectMockApp(
             platform: "ios",
             platformVersion: "17.0",
             clientId: `${appName}-ios-test`,
+            mcpRedaction,
           },
         })
       )
@@ -820,40 +823,35 @@ describe("large response truncation", () => {
   })
 })
 
-describe("per-client redaction across multiple connected apps", () => {
-  function connectAppWithConfig(
-    port: number,
-    name: string,
-    mcpRedaction: any
-  ): Promise<WebSocket> {
-    return new Promise((resolve) => {
-      const ws = new WebSocket(`ws://localhost:${port}`)
-      ws.on("open", () => {
-        ws.send(
-          JSON.stringify({
-            type: "client.intro",
-            payload: {
-              name,
-              platform: "ios",
-              platformVersion: "17.0",
-              clientId: `${name}-ios-test`,
-              mcpRedaction,
-            },
-          })
-        )
-        setTimeout(() => resolve(ws), 100)
-      })
-    })
-  }
+async function readResourceText(id: number, uri: string): Promise<string> {
+  const res = await mcpRequest(mcpPort, {
+    jsonrpc: "2.0",
+    method: "resources/read",
+    id,
+    params: { uri },
+  })
+  return parseSSE(res.body).result.contents[0].text
+}
 
+async function callTool(id: number, name: string, args: Record<string, unknown>) {
+  const res = await mcpRequest(mcpPort, {
+    jsonrpc: "2.0",
+    method: "tools/call",
+    id,
+    params: { name, arguments: args },
+  })
+  return JSON.parse(parseSSE(res.body).result.content[0].text)
+}
+
+describe("per-client redaction across multiple connected apps", () => {
   test("each app's events are redacted with its own additionalRules", async () => {
     // App A redacts "fooSecret"; App B redacts "barSecret". Each emits a log
     // containing both keys. Verify cross-app rules don't leak: app A's log
     // should still show "barSecret" (only fooSecret redacted), and vice versa.
-    const appA = await connectAppWithConfig(relayPort, "AppA", {
+    const appA = await connectMockApp(relayPort, "AppA", {
       additionalRules: { sensitiveKeys: ["fooSecret"] },
     })
-    const appB = await connectAppWithConfig(relayPort, "AppB", {
+    const appB = await connectMockApp(relayPort, "AppB", {
       additionalRules: { sensitiveKeys: ["barSecret"] },
     })
 
@@ -916,6 +914,392 @@ describe("per-client redaction across multiple connected apps", () => {
     } finally {
       appA.close()
       appB.close()
+    }
+  })
+
+  test("redacts asyncStorage.mutation sensitive storage keys in timeline and timeline_by_type", async () => {
+    const app = await connectMockApp(relayPort)
+    try {
+      app.send(
+        JSON.stringify({
+          type: "asyncStorage.mutation",
+          payload: {
+            action: "setItem",
+            data: { key: "auth:password", value: "hunter2-secret" },
+          },
+        })
+      )
+      app.send(
+        JSON.stringify({
+          type: "asyncStorage.mutation",
+          payload: {
+            action: "multiSet",
+            data: {
+              pairs: [
+                ["user_api_key", "plain-secret-key"],
+                ["theme", "dark"],
+              ],
+            },
+          },
+        })
+      )
+      await new Promise((r) => setTimeout(r, 150))
+
+      const byTypeText = await readResourceText(102, "reactotron://timeline/asyncStorage.mutation")
+      expect(byTypeText).not.toContain("hunter2-secret")
+      expect(byTypeText).not.toContain("plain-secret-key")
+      const byTypeData = JSON.parse(byTypeText)
+      const setItemEvent = byTypeData.events.find((e: any) => e.payload.action === "setItem")
+      const multiSetEvent = byTypeData.events.find((e: any) => e.payload.action === "multiSet")
+      expect(setItemEvent.payload.data.value).toBe("[REDACTED]")
+      expect(multiSetEvent.payload.data.pairs[0]).toEqual(["user_api_key", "[REDACTED]"])
+      expect(multiSetEvent.payload.data.pairs[1]).toEqual(["theme", "dark"])
+
+      const timelineText = await readResourceText(103, "reactotron://timeline")
+      expect(timelineText).not.toContain("hunter2-secret")
+      expect(timelineText).not.toContain("plain-secret-key")
+    } finally {
+      app.close()
+    }
+  })
+
+  test("applies statePathPatterns in timeline_by_type and state/subscriptions", async () => {
+    const app = await connectMockApp(relayPort, "PathApp", {
+      additionalRules: { statePathPatterns: ["auth.tokens.*", "config.apiSecret"] },
+    })
+    try {
+      app.send(
+        JSON.stringify({
+          type: "state.values.response",
+          payload: {
+            path: "auth",
+            value: { tokens: { access: "secret-access-val" }, ok: true },
+            valid: true,
+          },
+        })
+      )
+      app.send(
+        JSON.stringify({
+          type: "state.values.change",
+          payload: {
+            changes: [
+              { path: "auth.tokens.access", value: "sub-access-val" },
+              { path: "auth.tokens", value: { refresh: "sub-refresh-val" } },
+              { path: "config.apiSecret", value: "sub-api-secret" },
+              { path: "ui.theme", value: "dark" },
+            ],
+          },
+        })
+      )
+      await new Promise((r) => setTimeout(r, 150))
+
+      const respText = await readResourceText(104, "reactotron://timeline/state.values.response")
+      expect(respText).not.toContain("secret-access-val")
+      const respData = JSON.parse(respText)
+      expect(respData.events[0].payload.value.tokens.access).toBe("[REDACTED]")
+      expect(respData.events[0].payload.value.ok).toBe(true)
+
+      const changeText = await readResourceText(105, "reactotron://timeline/state.values.change")
+      expect(changeText).not.toContain("sub-access-val")
+      expect(changeText).not.toContain("sub-refresh-val")
+      expect(changeText).not.toContain("sub-api-secret")
+      expect(changeText).toContain("dark")
+
+      const subText = await readResourceText(106, "reactotron://state/subscriptions")
+      expect(subText).not.toContain("sub-access-val")
+      expect(subText).not.toContain("sub-refresh-val")
+      expect(subText).not.toContain("sub-api-secret")
+      expect(subText).toContain("dark")
+    } finally {
+      app.close()
+    }
+  })
+
+  test("strips subscription copy metadata and redacts whole-store '*' state.values.change entries", async () => {
+    const app = await connectMockApp(relayPort, "Pr1635App", {
+      additionalRules: { statePathPatterns: ["auth.tokens.*"] },
+    })
+    try {
+      app.send(
+        JSON.stringify({
+          type: "state.values.change",
+          payload: {
+            changes: [
+              {
+                path: "*",
+                value: { auth: { tokens: { access: "whole-store-secret" } }, ok: true },
+                pathSegments: [],
+                iterablePaths: [["items"]],
+              },
+            ],
+          },
+        })
+      )
+      await new Promise((r) => setTimeout(r, 150))
+
+      const subText = await readResourceText(107, "reactotron://state/subscriptions")
+      expect(subText).not.toContain("whole-store-secret")
+      const subData = JSON.parse(subText)
+      expect(subData.changes[0].changes[0].value.auth.tokens.access).toBe("[REDACTED]")
+      expect(subData.changes[0].changes[0].pathSegments).toBeUndefined()
+      expect(subData.changes[0].changes[0].iterablePaths).toBeUndefined()
+    } finally {
+      app.close()
+    }
+  })
+})
+
+describe("tools with full 500-event commandBuffer", () => {
+  test("dispatch_action, request_state, and request_state_keys succeed when commandBuffer is at capacity", async () => {
+    const app = await connectMockApp(relayPort)
+    try {
+      // Respond to state & action requests from MCP
+      app.on("message", (raw) => {
+        const msg = JSON.parse(raw.toString())
+        if (msg.type === "state.action.dispatch") {
+          app.send(
+            JSON.stringify({
+              type: "state.action.complete",
+              payload: { name: msg.payload.action.type, action: msg.payload.action, ms: 1 },
+            })
+          )
+        } else if (msg.type === "state.values.request") {
+          app.send(
+            JSON.stringify({
+              type: "state.values.response",
+              payload: { path: msg.payload.path, value: { count: 42, password: "secret" }, valid: true },
+            })
+          )
+        } else if (msg.type === "state.keys.request") {
+          app.send(
+            JSON.stringify({
+              type: "state.keys.response",
+              payload: { path: msg.payload.path, keys: ["count", "password"], valid: true },
+            })
+          )
+        }
+      })
+
+      // Fill the 500-event ring buffer past capacity
+      for (let i = 0; i < 505; i++) {
+        app.send(JSON.stringify({ type: "log", payload: { level: "debug", message: `msg-${i}` } }))
+      }
+      await new Promise((r) => setTimeout(r, 300))
+
+      const dispatchData = await callTool(201, "dispatch_action", { actionType: "counter/inc" })
+      expect(dispatchData.confirmed).toBe(true)
+
+      const stateData = await callTool(202, "request_state", { path: "counter" })
+      expect(stateData.status).toBe("success")
+      expect(stateData.state.count).toBe(42)
+      expect(stateData.state.password).toBe("[REDACTED]")
+
+      const keysData = await callTool(203, "request_state_keys", { path: "" })
+      expect(keysData.status).toBe("success")
+      expect(keysData.keys).toEqual(["count", "password"])
+    } finally {
+      app.close()
+    }
+  }, 10000)
+
+  test("list_custom_commands includes registered args metadata", async () => {
+    const app = await connectMockApp(relayPort)
+    try {
+      app.send(
+        JSON.stringify({
+          type: "customCommand.register",
+          payload: {
+            id: 1,
+            command: "impersonate",
+            title: "Impersonate User",
+            description: "Switch active user",
+            args: [{ name: "userId", type: "string", placeholder: "user-123" }],
+          },
+        })
+      )
+      await new Promise((r) => setTimeout(r, 100))
+
+      const data = await callTool(204, "list_custom_commands", {})
+      expect(data.status).toBe("success")
+      expect(data.commands[0].args).toEqual([
+        { name: "userId", type: "string", placeholder: "user-123" },
+      ])
+    } finally {
+      app.close()
+    }
+  })
+
+  test("failed start() on an occupied port cleans up command listener", async () => {
+    const secondMcp = createMcpServer(relay)
+    const listenersBefore = relay.emitter.all.get("command")?.length ?? 0
+
+    await expect(secondMcp.start(mcpPort)).rejects.toThrow()
+
+    const listenersAfter = relay.emitter.all.get("command")?.length ?? 0
+    expect(secondMcp.started).toBe(false)
+    expect(secondMcp.port).toBe(null)
+    expect(listenersAfter).toBe(listenersBefore)
+  })
+
+  test("request_state ignores unrelated state.values.response for a different path", async () => {
+    const app = await connectMockApp(relayPort, "StatePathApp", {
+      additionalRules: { statePathPatterns: ["auth.tokens.*"] },
+    })
+    try {
+      app.on("message", (raw: Buffer | string) => {
+        const msg = JSON.parse(raw.toString())
+        if (msg.type === "state.values.request") {
+          // Unrelated reply for a protected path arrives first
+          app.send(
+            JSON.stringify({
+              type: "state.values.response",
+              payload: {
+                path: "auth.tokens",
+                value: { access: "must-not-leak-under-ui-path" },
+                valid: true,
+              },
+            })
+          )
+          // Matching reply arrives next
+          app.send(
+            JSON.stringify({
+              type: "state.values.response",
+              payload: {
+                path: msg.payload?.path ?? "",
+                value: { theme: "dark" },
+                valid: true,
+              },
+            })
+          )
+        }
+      })
+
+      const data = await callTool(205, "request_state", { path: "ui" })
+      expect(data.status).toBe("success")
+      expect(data.state).toEqual({ theme: "dark" })
+      expect(JSON.stringify(data)).not.toContain("must-not-leak-under-ui-path")
+    } finally {
+      app.close()
+    }
+  })
+
+  test("subscriptions resource does not spread masked payload string into character fields", async () => {
+    const app = await connectMockApp(relayPort, "MaskedSubApp", {
+      additionalRules: { sensitiveKeys: ["payload"] },
+    })
+    try {
+      app.send(
+        JSON.stringify({
+          type: "state.values.change",
+          payload: {
+            changes: [{ path: "user", value: { name: "Alice" } }],
+          },
+        })
+      )
+      await new Promise((r) => setTimeout(r, 150))
+
+      const data = JSON.parse(await readResourceText(206, "reactotron://state/subscriptions"))
+      expect(data.changes).toHaveLength(1)
+      expect(data.changes[0].payload).toBe("[REDACTED]")
+      expect(data.changes[0]["0"]).toBeUndefined()
+    } finally {
+      app.close()
+    }
+  })
+
+  test("request_state_keys returns [REDACTED] instead of empty list when payload is masked", async () => {
+    const app = await connectMockApp(relayPort, "MaskedKeysApp", {
+      additionalRules: { sensitiveKeys: ["payload"] },
+    })
+    try {
+      app.on("message", (raw: Buffer | string) => {
+        const msg = JSON.parse(raw.toString())
+        if (msg.type === "state.keys.request") {
+          app.send(
+            JSON.stringify({
+              type: "state.keys.response",
+              payload: {
+                path: msg.payload?.path ?? "",
+                keys: ["secretKey", "otherKey"],
+                valid: true,
+              },
+            })
+          )
+        }
+      })
+
+      const data = await callTool(207, "request_state_keys", { path: "vault" })
+      expect(data.status).toBe("success")
+      expect(data.path).toBe("vault")
+      expect(data.keys).toBe("[REDACTED]")
+    } finally {
+      app.close()
+    }
+  })
+})
+
+describe("custom commands and whole-payload rules", () => {
+  async function listArgs(id: number) {
+    const result = await callTool(id, "list_custom_commands", {})
+    return result.commands[0].args
+  }
+
+  function register(app: WebSocket) {
+    app.send(
+      JSON.stringify({
+        type: "customCommand.register",
+        payload: {
+          id: 1,
+          command: "test",
+          args: [{ name: "user", type: "string", placeholder: "user-private" }],
+        },
+      })
+    )
+    return new Promise((r) => setTimeout(r, 100))
+  }
+
+  test.each([
+    "args.0.placeholder",
+    "payload.args.0.placeholder",
+  ])("applies the path rule %s to a command's args", async (pattern) => {
+    const app = await connectMockApp(relayPort, "ArgsApp", {
+      additionalRules: { statePathPatterns: [pattern] },
+    })
+    try {
+      await register(app)
+      expect((await listArgs(1))[0].placeholder).toBe("[REDACTED]")
+    } finally {
+      app.close()
+    }
+  })
+
+  test("keeps the registering connection's rules after a reconnect", async () => {
+    const first = await connectMockApp(relayPort, "ArgsApp", {
+      additionalRules: { sensitiveKeys: ["placeholder"] },
+    })
+    await register(first)
+    // The relay closes replaced sockets through an unbound `close`, which throws.
+    relay.wss.clients.forEach((socket) => (socket.close = socket.close.bind(socket)))
+    const second = await connectMockApp(relayPort, "ArgsApp")
+    try {
+      expect((await listArgs(1))[0].placeholder).toBe("[REDACTED]")
+    } finally {
+      first.close()
+      second.close()
+    }
+  })
+
+  test("reads the timeline when a rule masks the whole payload", async () => {
+    const app = await connectMockApp(relayPort, "PayloadApp", {
+      additionalRules: { sensitiveKeys: ["payload"] },
+    })
+    try {
+      app.send(JSON.stringify({ type: "log", payload: { message: "hello" } }))
+      await new Promise((r) => setTimeout(r, 100))
+      const text = await readResourceText(1, "reactotron://timeline")
+      expect(text).not.toContain("hello")
+    } finally {
+      app.close()
     }
   })
 })

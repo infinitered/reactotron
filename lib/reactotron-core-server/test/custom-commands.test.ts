@@ -47,6 +47,7 @@ test("stores custom commands on register", async () => {
     expect(commands!.length).toBe(1)
     expect(commands![0].command).toBe("reload")
     expect(commands![0].title).toBe("Reload App")
+    expect(commands![0].connectionId).toBe((server.connections as any[])[0].id)
   } finally {
     client.close()
   }

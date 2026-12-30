@@ -6,7 +6,7 @@ import { promises as fsPromises } from "fs"
 import { extname } from "path"
 
 import { MAX_RESPONSE_CHARS, safeSerialize } from "./serialization"
-import { createRedactor, type McpRedactionServerConfig } from "./redaction"
+import { isKeyList, type Redactor } from "./redaction"
 
 /** Extract width/height from PNG or JPEG buffer */
 function getImageSize(buf: Buffer, ext: string): { width: number; height: number } | null {
@@ -66,11 +66,29 @@ function textResult(data: unknown, guidance?: string) {
   return { content: [{ type: "text" as const, text: safeSerialize(data, MAX_RESPONSE_CHARS, guidance) }] }
 }
 
+function waitForCommand(
+  server: ReactotronServer,
+  predicate: (cmd: Command) => boolean
+): Promise<Command | null> {
+  return new Promise((resolve) => {
+    const onCommand = (cmd: Command) => {
+      if (predicate(cmd)) finish(cmd)
+    }
+    const timer = setTimeout(() => finish(null), 1500)
+    function finish(cmd: Command | null) {
+      clearTimeout(timer)
+      server.off("command", onCommand as any)
+      resolve(cmd)
+    }
+    server.on("command", onCommand as any)
+  })
+}
+
 export function registerTools(
   mcp: McpServer,
   server: ReactotronServer,
   commandBuffer: Command[],
-  serverRedactionConfig: McpRedactionServerConfig
+  makeRedactor: () => Redactor
 ) {
   mcp.registerTool("dispatch_action", {
     description: [
@@ -88,23 +106,20 @@ export function registerTools(
     if (error) return textResult({ status: "error", message: error })
 
     const action = { type: args.actionType, payload: args.actionPayload }
+    const confirmationPromise = waitForCommand(
+      server,
+      (cmd) => cmd.type === "state.action.complete" && cmd.clientId === clientId
+    )
     server.send("state.action.dispatch", { action }, clientId)
 
-    const redactor = createRedactor(server, serverRedactionConfig)
-
-    // Poll for confirmation (state.action.complete)
-    const start = Date.now()
-    const startLen = commandBuffer.length
-    while (Date.now() - start < 1500) {
-      await new Promise((r) => setTimeout(r, 100))
-      for (let i = startLen; i < commandBuffer.length; i++) {
-        const cmd = commandBuffer[i]
-        if (cmd.type === "state.action.complete" && cmd.clientId === clientId) {
-          return textResult({ status: "dispatched", action: redactor.redact(action, clientId), confirmed: true })
-        }
-      }
-    }
-    return textResult({ status: "dispatched", action: redactor.redact(action, clientId), confirmed: false, note: "Action was sent but no confirmation received. The app may not have the Redux plugin configured." })
+    const redactor = makeRedactor()
+    const confirmed = (await confirmationPromise) !== null
+    return textResult({
+      status: "dispatched",
+      action: redactor.redact(action, clientId),
+      confirmed,
+      ...(confirmed ? {} : { note: "Action was sent but no confirmation received. The app may not have the Redux plugin configured." }),
+    })
   })
 
   mcp.registerTool("request_state", {
@@ -125,24 +140,24 @@ export function registerTools(
     if (error) return textResult({ status: "error", message: error })
 
     const path = args.path ?? ""
+    const responsePromise = waitForCommand(
+      server,
+      (cmd) =>
+        cmd.type === "state.values.response" &&
+        cmd.clientId === clientId &&
+        ((cmd.payload as any)?.path ?? "") === path
+    )
     server.send("state.values.request", { path }, clientId)
 
-    const start = Date.now()
-    const startLen = commandBuffer.length
-    while (Date.now() - start < 1500) {
-      await new Promise((r) => setTimeout(r, 100))
-      for (let i = startLen; i < commandBuffer.length; i++) {
-        const cmd = commandBuffer[i]
-        if (cmd.type === "state.values.response" && cmd.clientId === clientId) {
-          const stateValue = cmd.payload?.value ?? cmd.payload
-          const redactor = createRedactor(server, serverRedactionConfig)
-          const redactedState = redactor.redactState(stateValue, clientId, path)
-          return textResult(
-            { status: "success", state: redactedState },
-            "State response is too large. Use request_state with a more specific path (e.g. 'user.profile') to narrow the response. Use request_state_keys to explore the state shape."
-          )
-        }
-      }
+    const cmd = await responsePromise
+    if (cmd) {
+      const stateValue = cmd.payload?.value ?? cmd.payload
+      const redactor = makeRedactor()
+      const redactedState = redactor.redactState(stateValue, clientId, path, cmd.connectionId)
+      return textResult(
+        { status: "success", state: redactedState },
+        "State response is too large. Use request_state with a more specific path (e.g. 'user.profile') to narrow the response. Use request_state_keys to explore the state shape."
+      )
     }
     return textResult({ status: "no_response", message: "The app did not respond to the state request. It likely doesn't have a state management plugin (Redux or MST) configured in Reactotron." })
   })
@@ -163,23 +178,29 @@ export function registerTools(
     if (error) return textResult({ status: "error", message: error })
 
     const path = args.path ?? ""
+    const responsePromise = waitForCommand(
+      server,
+      (cmd) =>
+        cmd.type === "state.keys.response" &&
+        cmd.clientId === clientId &&
+        isKeyList((cmd.payload as any)?.keys) &&
+        ((cmd.payload as any)?.path ?? "") === path
+    )
     server.send("state.keys.request", { path }, clientId)
 
-    const start = Date.now()
-    const startLen = commandBuffer.length
-    while (Date.now() - start < 1500) {
-      await new Promise((r) => setTimeout(r, 100))
-      for (let i = startLen; i < commandBuffer.length; i++) {
-        const cmd = commandBuffer[i]
-        if (cmd.type === "state.keys.response" && cmd.clientId === clientId) {
-          return textResult({
-            status: "success",
-            path: (cmd.payload as any)?.path ?? path,
-            keys: (cmd.payload as any)?.keys ?? [],
-            valid: (cmd.payload as any)?.valid ?? true,
-          })
-        }
+    const cmd = await responsePromise
+    if (cmd) {
+      const redactor = makeRedactor()
+      const payload = redactor.redactCommand(cmd).payload as any
+      if (typeof payload !== "object" || payload === null) {
+        return textResult({ status: "success", path, keys: payload })
       }
+      return textResult({
+        status: "success",
+        path: payload.path ?? path,
+        keys: payload.keys ?? [],
+        valid: payload.valid ?? true,
+      })
     }
     return textResult({ status: "no_response", message: "The app did not respond to the keys request. It likely doesn't have a state management plugin (Redux or MST) configured in Reactotron." })
   })
@@ -235,17 +256,21 @@ export function registerTools(
     const { clientId, error } = resolveClientId(server, args.clientId)
     if (error) return textResult({ status: "error", message: error })
 
-    const commands = (server.customCommands?.get(clientId) ?? []).map((c) => ({
-      id: c.id,
-      command: c.command,
-      title: c.title,
-      description: c.description,
-    }))
-
-    if (commands.length === 0) {
+    const registered = server.customCommands?.get(clientId) ?? []
+    if (registered.length === 0) {
       return textResult({ status: "none", message: "No custom commands registered by the app." })
     }
 
+    const redactor = makeRedactor()
+    // Redact each one as the event that registered it, so the list never shows more than the timeline.
+    const commands = registered.map(({ connectionId, ...payload }) =>
+      redactor.redactCommand({
+        type: "customCommand.register",
+        clientId,
+        connectionId,
+        payload,
+      } as Command).payload
+    )
     return textResult({ status: "success", commands })
   })
 

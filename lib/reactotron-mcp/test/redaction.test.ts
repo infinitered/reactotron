@@ -3,10 +3,12 @@ import {
   redactAsyncStorageData,
   resolveEffectiveRules,
   createRedactor,
+  pruneSeenConnections,
   DEFAULT_REDACTION_RULES,
   DEFAULT_SERVER_CONFIG,
   REDACTED,
   type McpRedactionServerConfig,
+  type SeenConnection,
 } from "../src/redaction"
 import type { McpRedactionRules, McpRedactionConfig } from "reactotron-core-contract"
 
@@ -96,6 +98,37 @@ describe("redact()", () => {
     expect(result.message).not.toContain("Bearer")
     expect(result.message).toContain(REDACTED)
     expect(result.message).toContain("and more")
+  })
+
+  test("value patterns can reuse named groups without disabling server defaults", () => {
+    const rules = resolveEffectiveRules(DEFAULT_SERVER_CONFIG, {
+      additionalRules: { valuePatterns: ["(?<id>pin-\\d+)", "[", "(?<id>badge-\\d+)"] },
+    })!
+    expect(redact("pin-1 Bearer abc badge-2 pin-3", rules)).toBe(
+      "[REDACTED] [REDACTED] [REDACTED] [REDACTED]"
+    )
+  })
+
+  test("numbered backreferences refer to captures in their own pattern", () => {
+    const valuePatterns = ["(pin)", "(\\d)\\1"]
+    expect(redact("pin 77 78", { valuePatterns })).toBe("[REDACTED] [REDACTED] 78")
+  })
+
+  test("a literal \\k escape stays valid alongside a named group", () => {
+    const valuePatterns = ["\\key", "(?<id>pin)"]
+    expect(redact("key pin", { valuePatterns })).toBe("[REDACTED] [REDACTED]")
+  })
+
+  test("overlapping patterns mask the full extent of both matches", () => {
+    const rules = resolveEffectiveRules(DEFAULT_SERVER_CONFIG, {
+      additionalRules: { valuePatterns: ["auth: Bearer", "xyz def"] },
+    })!
+    expect(redact("before auth: Bearer abcxyz def after", rules)).toBe("before [REDACTED] after")
+  })
+
+  test("empty matches cannot split a token or hide later matches", () => {
+    const valuePatterns = ["(?=pin)", "pin", "badge"]
+    expect(redact(["pinbadge", "pin"], { valuePatterns })).toEqual(["[REDACTED][REDACTED]", REDACTED])
   })
 
   test("redacts JWT-like values", () => {
@@ -345,6 +378,27 @@ describe("resolveEffectiveRules()", () => {
   })
 })
 
+describe("malformed client rules", () => {
+  const resolve = (additionalRules: unknown, removeRules?: unknown) =>
+    resolveEffectiveRules(
+      { ...DEFAULT_SERVER_CONFIG, allowClientRemoveRules: true },
+      { additionalRules, removeRules } as McpRedactionConfig
+    )!
+
+  test("a rule list that is a bare string counts as one rule", () => {
+    const { sensitiveKeys } = resolve({ sensitiveKeys: "pin" })
+    expect(sensitiveKeys).toEqual([...DEFAULT_REDACTION_RULES.sensitiveKeys!, "pin"])
+  })
+
+  test.each([[{}], [null], [true], [[null, {}, [], false]]])(
+    "a rule list of %j keeps the server defaults",
+    (list) => {
+      const rules = { sensitiveKeys: list, statePathPatterns: list, valuePatterns: list }
+      expect(resolve(rules, rules)).toEqual(DEFAULT_REDACTION_RULES)
+    }
+  )
+})
+
 describe("DEFAULT_REDACTION_RULES", () => {
   test("has expected default HTTP header names in sensitiveKeys", () => {
     const keys = DEFAULT_REDACTION_RULES.sensitiveKeys ?? []
@@ -560,6 +614,147 @@ describe("form-urlencoded body redaction", () => {
   })
 })
 
+describe("parameter names and URL fragments", () => {
+  const rules: McpRedactionRules = { sensitiveKeys: ["password", "access_token", "credit card"] }
+
+  test.each([
+    ["https://x.test/?%70assword=pin&a=1", `https://x.test/?%70assword=${REDACTED}&a=1`],
+    ["a=1&ACCESS%5ftoken=pin", `a=1&ACCESS%5ftoken=${REDACTED}`],
+    ["a=1&credit+card=pin", `a=1&credit+card=${REDACTED}`],
+    ["%zz=1&password=pin", `%zz=1&password=${REDACTED}`],
+    ["https://x.test/cb#access_token=pin&a=1", `https://x.test/cb#access_token=${REDACTED}&a=1`],
+    ["https://x.test/cb?a=1#access%5Ftoken=pin", `https://x.test/cb?a=1#access%5Ftoken=${REDACTED}`],
+    ["https://x.test/#/cb?access_token=pin", `https://x.test/#/cb?access_token=${REDACTED}`],
+    ["https://x.test/?a=1#/cb?access_token=pin", `https://x.test/?a=1#/cb?access_token=${REDACTED}`],
+    ["https://x.test/#/access_token=pin&a=1", `https://x.test/#/access_token=${REDACTED}&a=1`],
+    ["#access_token=pin?pin#pin&a=1", `#access_token=${REDACTED}&a=1`],
+    // Nothing marks where a value with a space in it ends.
+    [
+      "redirected to https://x.test/cb#access_token=pin after login",
+      `redirected to https://x.test/cb#access_token=${REDACTED}`,
+    ],
+    ["https://x.test/?password=correct horse&a=1", `https://x.test/?password=${REDACTED}&a=1`],
+    ["https://x.test/?password=Bearer abcdef", `https://x.test/?password=${REDACTED}`],
+    ["#access_token=Bearer abcdef", `#access_token=${REDACTED}`],
+    ["https://x.test/?password=correct horse#battery", `https://x.test/?password=${REDACTED}`],
+    ["https://x.test/?credit card=pin&a=1", `https://x.test/?credit card=${REDACTED}&a=1`],
+    ["opened https://x.test/?a=1 password=pin", `opened https://x.test/?a=1 password=${REDACTED}`],
+    ["password=correct horse battery staple", `password=${REDACTED}`],
+    [
+      "user=alice&password=correct horse battery staple&ok=1",
+      `user=alice&password=${REDACTED}&ok=1`,
+    ],
+  ])("masks %s", (value, expected) => {
+    expect(redact(value, rules)).toBe(expected)
+  })
+
+  test("keeps masking what follows a delimiter inside a value", () => {
+    expect(redact("https://x.test/?password=pin?pin&a=1#top", rules)).toBe(
+      `https://x.test/?password=${REDACTED}&a=1#top`
+    )
+    expect(redact("password=pin#pin&a=1", rules)).toBe(`password=${REDACTED}&a=1`)
+    expect(redact("see #a=1 then https://x.test/?password=pin", rules)).toBe(
+      `see #a=1 then https://x.test/?password=${REDACTED}`
+    )
+  })
+
+  test.each([
+    "https://x.test/docs?page=1#top",
+    "https://x.test/%zz?%zz=1#access_token",
+    "Fixed #12: password reset & login",
+    "/access_token=public",
+  ])("leaves %s alone", (value) => {
+    expect(redact(value, rules)).toBe(value)
+  })
+})
+
+describe("value patterns beside masked parameters", () => {
+  test.each([
+    [
+      "a match that starts inside a masked value",
+      "https://private[.]example[.]com/\\S+",
+      "https://example.com/#access_token=abc https://private.example.com/?id=1&pin=1234",
+      `https://example.com/#access_token=${REDACTED}`,
+    ],
+    [
+      "a match that ends inside a masked value",
+      "id=\\d+&token=abc",
+      "id=1&token=abc def&ok=1",
+      `${REDACTED}&ok=1`,
+    ],
+    [
+      "a match that only exists once a parameter is masked",
+      "session=\\S+&pin=\\d+",
+      "a=1&session=b c&pin=1234&token=d e&ok=1",
+      `a=1&${REDACTED}&token=${REDACTED}&ok=1`,
+    ],
+    [
+      "a match after a masked value of another length",
+      "pin=\\d+",
+      "token=a&x=1&session=a much longer value&pin=1234&ok=1",
+      `token=${REDACTED}&x=1&session=${REDACTED}&${REDACTED}&ok=1`,
+    ],
+  ])("masks %s", (_, pattern, value, expected) => {
+    const rules = { sensitiveKeys: ["access_token", "token", "session"], valuePatterns: [pattern] }
+    expect(redact(value, rules)).toBe(expected)
+  })
+
+  test("redacts large batch forms with many masked parameters and pattern matches in linearithmic time", () => {
+    const count = 15_000
+    const input = Array.from({ length: count }, () => "password=a&tok=tok-1").join("&")
+    const expected = Array.from({ length: count }, () => `password=${REDACTED}&tok=${REDACTED}`).join("&")
+    const rules = { sensitiveKeys: ["password"], valuePatterns: ["tok-\\d+"] }
+
+    const start = performance.now()
+    const actual = redact(input, rules)
+    const elapsedMs = performance.now() - start
+
+    expect(actual).toBe(expected)
+    expect(elapsedMs).toBeLessThan(500)
+  })
+})
+
+describe("strings over the size limits", () => {
+  const rules: McpRedactionRules = { sensitiveKeys: ["password"], valuePatterns: ["tok-[0-9]+"] }
+  const pad = "x".repeat(1_000_001)
+
+  test.each([
+    ["an object", `{"password":"pin","pad":"${pad}"}`],
+    ["an object with whitespace", ` {\n  "password": "pin", "pad": "${pad}" }\n`],
+    ["an array of objects", `[{"password":"pin","pad":"${pad}"}]`],
+    ["a list of pairs", `[["password","pin"],["pad","${pad}"]]`],
+    ["an array that starts with a number", `[-1.5e3, {"password":"pin","pad":"${pad}"}]`],
+    ["an array that starts with a literal", `[null,{"password":"pin","pad":"${pad}"}]`],
+  ])("masks JSON: %s", (_, value) => {
+    expect(redact({ body: value }, rules)).toEqual({ body: REDACTED })
+  })
+
+  test("masks JSON when only state path patterns are set", () => {
+    const value = `{"vault":{"pin":"1234"},"pad":"${pad}"}`
+    expect(redact(value, { statePathPatterns: ["vault.*"] })).toBe(REDACTED)
+  })
+
+  test("masks only the sensitive fields of a form", () => {
+    expect(redact(`a=1&password=pin&pad=${pad}`, rules)).toBe(
+      `a=1&password=${REDACTED}&pad=${pad}`
+    )
+  })
+
+  test.each([
+    ["prose", `The setting x=5 was applied. ${pad}`],
+    ["a log that starts and ends with a bracket", `[info] started ${pad} [done]`],
+    ["a log that starts with a date", `[2024-01-01 12:00] started ${pad} [done]`],
+    ["text in braces", `{this is not json ${pad}}`],
+    ["base64 with padding", `${pad}==`],
+  ])("leaves %s alone", (_, value) => {
+    expect(redact(value, rules)).toBe(value)
+  })
+
+  test("still applies value patterns to large text", () => {
+    expect(redact(`tok-1234 ${pad}`, rules)).toBe(`${REDACTED} ${pad}`)
+  })
+})
+
 describe("JSON string body redaction", () => {
   const rules: McpRedactionRules = {
     sensitiveKeys: ["password", "api_key", "accessToken"],
@@ -756,12 +951,12 @@ describe("redactAsyncStorageData()", () => {
   })
 })
 
-describe("createRedactor()", () => {
-  // Minimal mock: connections is the only field createRedactor reaches into.
-  function mockServer(connections: Array<{ clientId: string; mcpRedaction?: McpRedactionConfig }>) {
-    return { connections } as any
-  }
+// Minimal mock: connections is the only field createRedactor reaches into.
+function mockServer(connections: Array<{ clientId: string; mcpRedaction?: McpRedactionConfig }> = []) {
+  return { connections } as any
+}
 
+describe("createRedactor()", () => {
   test("memoizes rule resolution per clientId", () => {
     // Spy on resolveEffectiveRules by counting how many times the underlying
     // server.connections lookup runs. Since we can't spy on the internal helper
@@ -824,5 +1019,567 @@ describe("createRedactor()", () => {
     )
     const data = { password: "hunter2" }
     expect(redactor.redact(data, "app-A")).toBe(data)
+  })
+})
+
+describe("redact() — shared references and circular arrays", () => {
+  test("does not mark shared non-circular object references as circular", () => {
+    const sharedUser = { name: "Alice", password: "secret" }
+    const state = {
+      currentUser: sharedUser,
+      usersById: { "1": sharedUser },
+    }
+
+    const result = redact(state, DEFAULT_REDACTION_RULES) as any
+    expect(result.currentUser).toEqual({ name: "Alice", password: REDACTED })
+    expect(result.usersById["1"]).toEqual({ name: "Alice", password: REDACTED })
+  })
+
+  test("does not mark shared non-circular array references as circular", () => {
+    const sharedList = [{ name: "Alice", token: "abc" }]
+    const state = {
+      primary: sharedList,
+      backup: sharedList,
+    }
+
+    const result = redact(state, DEFAULT_REDACTION_RULES) as any
+    expect(result.primary).toEqual([{ name: "Alice", token: REDACTED }])
+    expect(result.backup).toEqual([{ name: "Alice", token: REDACTED }])
+  })
+
+  test("handles circular arrays without overflowing the stack", () => {
+    const arr: any[] = ["ok"]
+    arr.push(arr)
+
+    const result = redact(arr, DEFAULT_REDACTION_RULES) as any
+    expect(result[0]).toBe("ok")
+    expect(result[1]).toEqual([REDACTED])
+  })
+})
+
+describe("redact() — lists of [key, value] pairs", () => {
+  const rules: McpRedactionRules = {
+    sensitiveKeys: ["password", "session", "token"],
+    statePathPatterns: ["lookup.pin", "vault.*"],
+    valuePatterns: ["sk-[a-z0-9]{8,}"],
+  }
+
+  test("masks the value of a sensitive key (case-insensitive) and keeps the rest", () => {
+    const pairs = [["Password", "hunter2"], ["name", "Ada"], [1, "one"], [{ id: 1 }, "object"]]
+    expect(redact({ secrets: pairs }, rules)).toEqual({
+      secrets: [["Password", REDACTED], ["name", "Ada"], [1, "one"], [{ id: 1 }, "object"]],
+    })
+  })
+
+  test("masks a value of any type", () => {
+    expect(redact([["password", { hint: "cat" }], ["token", ["a", "b"]]], rules)).toEqual([
+      ["password", REDACTED],
+      ["token", REDACTED],
+    ])
+  })
+
+  test("masks pairs nested in the value of another pair", () => {
+    expect(redact([["user", [["password", "hunter2"], ["name", "Ada"]]]], rules)).toEqual([
+      ["user", [["password", REDACTED], ["name", "Ada"]]],
+    ])
+  })
+
+  test("masks pairs inside a JSON string", () => {
+    expect(redact('[["password","hunter2"]]', rules)).toBe(`[["password","${REDACTED}"]]`)
+  })
+
+  test("masks the fields of a React Native FormData body", () => {
+    const body = { _parts: [["email", "ada@example.com"], ["password", "hunter2"]] }
+    expect(redact({ request: { data: body } }, rules)).toEqual({
+      request: { data: { _parts: [["email", "ada@example.com"], ["password", REDACTED]] } },
+    })
+  })
+
+  test("matches state path patterns against the pair's key", () => {
+    const pairs = [["pin", "1234"], ["name", "Ada"]]
+    const expected = [["pin", REDACTED], ["name", "Ada"]]
+    expect(redact({ lookup: pairs }, rules)).toEqual({ lookup: expected })
+    expect(redact(pairs, rules, "lookup")).toEqual(expected)
+    expect(redact({ other: pairs }, rules)).toEqual({ other: pairs })
+  })
+
+  test("a wildcard pattern over the list still masks each pair's key", () => {
+    expect(redact({ vault: [["customer-42", "1234"]] }, rules)).toEqual({ vault: [REDACTED] })
+  })
+
+  test("value patterns still apply to the key of a masked pair", () => {
+    const pairs = [["sk-abcdef123456", "1234"]]
+    const keyRules = { ...rules, statePathPatterns: ["lookup.sk-abcdef123456"] }
+    expect(redact({ lookup: pairs }, keyRules)).toEqual({ lookup: [[REDACTED, REDACTED]] })
+  })
+
+  test.each([
+    ["a list of key names", ["password", "session"]],
+    ["a path", { path: ["session", "id"] }],
+    ["coordinates", [[1, 2], [3, 4]]],
+    ["3-item rows", [["password", "a", "b"], ["token", "c", "d"]]],
+    ["a list where only some items are pairs", [["password", "a"], "b"]],
+    ["empty arrays", [[], []]],
+  ])("leaves %s alone", (_name, data) => {
+    expect(redact(data, rules)).toEqual(data)
+  })
+
+  test("does not throw on malformed or prototype-named pairs", () => {
+    const data = JSON.parse(
+      '[["__proto__",{"password":"hunter2"}],["constructor","a"],["toString",null],[null,null],["password",{"__proto__":1}]]'
+    )
+    expect(redact(data, rules)).toEqual([
+      ["__proto__", { password: REDACTED }],
+      ["constructor", "a"],
+      ["toString", null],
+      [null, null],
+      ["password", REDACTED],
+    ])
+    expect(({} as any).password).toBeUndefined()
+
+    // eslint-disable-next-line no-sparse-arrays
+    for (const odd of [[,], [[,]], [[, "a"]], [[undefined, undefined]], [null, ["password", "a"]]]) {
+      expect(() => redact(odd, rules)).not.toThrow()
+    }
+  })
+
+  test("does not overflow the stack on pairs that contain themselves", () => {
+    const pairs: any[] = [["password", "hunter2"]]
+    pairs.push(["self", pairs])
+    const pair: any[] = ["password"]
+    pair.push(pair)
+
+    expect(redact(pairs, rules)).toEqual([["password", REDACTED], ["self", [REDACTED]]])
+    expect(redact([pair], rules)).toEqual([["password", REDACTED]])
+  })
+})
+
+describe("redactCommand() — preserves configured sensitive-key masks", () => {
+  test("preserves sensitive-key mask on top-level payload", () => {
+    const config: McpRedactionServerConfig = {
+      ...DEFAULT_SERVER_CONFIG,
+      defaults: { ...DEFAULT_SERVER_CONFIG.defaults, sensitiveKeys: ["payload"] },
+    }
+    const redactor = createRedactor(mockServer(), config)
+    const cmd = {
+      type: "log",
+      payload: { level: "debug", message: "should be hidden" },
+    } as any
+
+    const result = redactor.redactCommand(cmd) as any
+    expect(result.payload).toBe(REDACTED)
+  })
+
+  test("does not overwrite sensitive-key masks on data, value, or changes", () => {
+    const config: McpRedactionServerConfig = {
+      ...DEFAULT_SERVER_CONFIG,
+      defaults: {
+        ...DEFAULT_SERVER_CONFIG.defaults,
+        sensitiveKeys: ["data", "value", "changes"],
+      },
+    }
+    const redactor = createRedactor(mockServer(), config)
+
+    const storageCmd = {
+      type: "asyncStorage.mutation",
+      payload: { action: "setItem", data: { key: "k", value: "v" } },
+    } as any
+    expect((redactor.redactCommand(storageCmd).payload as any).data).toBe(REDACTED)
+
+    const stateRespCmd = {
+      type: "state.values.response",
+      payload: { path: "user", value: { name: "Alice" } },
+    } as any
+    expect((redactor.redactCommand(stateRespCmd).payload as any).value).toBe(REDACTED)
+
+    const stateChangeCmd = {
+      type: "state.values.change",
+      payload: { changes: [{ path: "user", value: { name: "Alice" } }] },
+    } as any
+    expect((redactor.redactCommand(stateChangeCmd).payload as any).changes).toBe(REDACTED)
+
+    const valueOnlyConfig: McpRedactionServerConfig = {
+      ...DEFAULT_SERVER_CONFIG,
+      defaults: { ...DEFAULT_SERVER_CONFIG.defaults, sensitiveKeys: ["value"] },
+    }
+    const valueOnlyRedactor = createRedactor(mockServer(), valueOnlyConfig)
+    const changeRes = valueOnlyRedactor.redactCommand(stateChangeCmd).payload as any
+    expect(changeRes.changes[0].value).toBe(REDACTED)
+  })
+
+  test("preserves Date instances on cmd.date and matches payload-relative statePathPatterns", () => {
+    const config: McpRedactionServerConfig = {
+      ...DEFAULT_SERVER_CONFIG,
+      defaults: {
+        ...DEFAULT_SERVER_CONFIG.defaults,
+        statePathPatterns: ["message.hiddenField"],
+      },
+    }
+    const redactor = createRedactor(mockServer(), config)
+    const now = new Date("2026-01-01T12:00:00.000Z")
+    const cmd = {
+      type: "log",
+      date: now,
+      payload: {
+        level: "debug",
+        message: { hiddenField: "secret-log-value", visible: "ok" },
+      },
+    } as any
+
+    const result = redactor.redactCommand(cmd) as any
+    expect(result.date).toBeInstanceOf(Date)
+    expect(result.date.toISOString()).toBe("2026-01-01T12:00:00.000Z")
+    expect(result.payload.message.hiddenField).toBe(REDACTED)
+    expect(result.payload.message.visible).toBe("ok")
+  })
+
+  test("does not throw on malformed state.values.change payload with __proto__.changes", () => {
+    const redactor = createRedactor(mockServer(), DEFAULT_SERVER_CONFIG)
+    const cmd = {
+      type: "state.values.change",
+      payload: JSON.parse('{"__proto__":{"changes":[{"path":"user","value":"x"}]}}'),
+    } as any
+
+    expect(() => redactor.redactCommand(cmd)).not.toThrow()
+  })
+
+  test("does not match a pair key as a root state path where path tracking is off", () => {
+    const redactor = createRedactor(mockServer(), {
+      ...DEFAULT_SERVER_CONFIG,
+      defaults: { ...DEFAULT_SERVER_CONFIG.defaults, statePathPatterns: ["theme"] },
+    })
+    const diff = [{ path: "ui.options", value: 1, meta: [["theme", "dark"]] }]
+    const result = redactor.redactCommand({ type: "state.action.complete", payload: {}, diff } as any)
+
+    expect((result.diff as any)[0].meta).toEqual([["theme", "dark"]])
+  })
+
+  test("does not treat response array indices as state paths in MST patches, state keys, or diffs", () => {
+    const config: McpRedactionServerConfig = {
+      ...DEFAULT_SERVER_CONFIG,
+      defaults: {
+        ...DEFAULT_SERVER_CONFIG.defaults,
+        statePathPatterns: ["items.0", "0"],
+      },
+    }
+    const redactor = createRedactor(mockServer(), config)
+
+    // MST @APPLY_PATCHES at /items patching /1 (at array index 0) must NOT be hidden by items.0
+    const mstCmd = {
+      type: "state.action.complete",
+      payload: {
+        action: {
+          name: "@APPLY_PATCHES",
+          path: "/items",
+          args: [[{ op: "replace", path: "/1", value: "visible" }]],
+        },
+      },
+    } as any
+    const mstRes = redactor.redactCommand(mstCmd).payload as any
+    expect(mstRes.action.args[0][0]).toEqual({ op: "replace", path: "/1", value: "visible" })
+
+    // state.keys.response key list at root must NOT have index 0 hidden by statePathPatterns: ["0"]
+    const keysCmd = {
+      type: "state.keys.response",
+      payload: { path: "", keys: ["theme", "count"], valid: true },
+    } as any
+    const keysRes = redactor.redactCommand(keysCmd).payload as any
+    expect(keysRes.keys).toEqual(["theme", "count"])
+
+    // diff array entry at index 0 for unrelated path must NOT be hidden by statePathPatterns: ["0"]
+    const diffCmd = {
+      type: "state.action.complete",
+      diff: [{ path: "ui.theme", value: "dark", oldValue: "light" }],
+      payload: {
+        name: "SET_THEME",
+        diff: [{ path: "ui.theme", value: "dark", oldValue: "light" }],
+      },
+    } as any
+    const diffRes = redactor.redactCommand(diffCmd) as any
+    expect(diffRes.diff[0]).toEqual({ path: "ui.theme", value: "dark", oldValue: "light" })
+    expect(diffRes.payload.diff[0]).toEqual({ path: "ui.theme", value: "dark", oldValue: "light" })
+  })
+})
+
+describe("redactCommand() — state shapes anchored at their state path", () => {
+  const config: McpRedactionServerConfig = {
+    ...DEFAULT_SERVER_CONFIG,
+    defaults: { ...DEFAULT_SERVER_CONFIG.defaults, statePathPatterns: ["vault.*", "config.keys"] },
+  }
+  const redactor = createRedactor(mockServer(), config)
+  const redactPayload = (type: string, payload: unknown) =>
+    redactor.redactCommand({ type, payload } as any).payload as any
+
+  test.each([
+    ["a sensitive key", "user.password"],
+    ["a sensitive key in another case", "user.Password"],
+    ["a descendant of a sensitive key", "session.user.id"],
+    ["a wildcard pattern", "vault.pin"],
+    ["an exact pattern", "config.keys"],
+    ["a descendant of an exact pattern", "config.keys.maps"],
+  ])("masks a bare value whose path is %s", (_, path) => {
+    expect(redactor.redactState("raw", undefined, path)).toBe(REDACTED)
+    expect(redactPayload("state.values.response", { path, value: "raw" }).value).toBe(REDACTED)
+  })
+
+  test("leaves a bare value alone when only part of a path segment matches", () => {
+    expect(redactor.redactState("raw", undefined, "user.passwordHint")).toBe("raw")
+    expect(redactor.redactState("raw", undefined, "config.keysCount")).toBe("raw")
+  })
+
+  test("masks a dotted sensitive key that a wildcard subscription put in the path", () => {
+    const dotted = createRedactor(mockServer(), {
+      ...config,
+      defaults: { ...config.defaults, sensitiveKeys: ["com.app.pin"] },
+    })
+    expect(dotted.redactState("raw", undefined, "storage.com.app.pin")).toBe(REDACTED)
+  })
+
+  test("masks key names only where the whole subtree is masked", () => {
+    const keysAt = (path: string | null, keys: unknown) =>
+      redactPayload("state.keys.response", { path, keys, valid: true }).keys
+
+    expect(keysAt("vault", ["pin"])).toEqual(["pin"])
+    expect(keysAt(null, ["user", "vault"])).toEqual(["user", "vault"])
+    expect(keysAt("session", ["ada@example.com"])).toBe(REDACTED)
+    expect(keysAt("config.keys", ["maps"])).toBe(REDACTED)
+  })
+
+  test("masks MST snapshots and patches in action args", () => {
+    const argsOf = (name: string, path: string, args: unknown[]) =>
+      redactPayload("state.action.complete", { name, action: { name, path, args } }).action.args
+
+    expect(argsOf("@APPLY_SNAPSHOT", "", [{ vault: { pin: "raw" } }])).toEqual([
+      { vault: { pin: REDACTED } },
+    ])
+    expect(argsOf("@APPLY_SNAPSHOT", "/vault", [{ pin: "raw" }])).toEqual([{ pin: REDACTED }])
+    expect(
+      argsOf("@APPLY_PATCHES", "/user", [
+        [
+          { op: "replace", path: "/password", value: "raw" },
+          { op: "replace", path: "/name", value: "Ada" },
+        ],
+      ])
+    ).toEqual([
+      [
+        { op: "replace", path: "/password", value: REDACTED },
+        { op: "replace", path: "/name", value: "Ada" },
+      ],
+    ])
+  })
+
+  test("masks a diff sent beside the payload", () => {
+    const diff = [{ type: "CHANGE", path: ["user", "password"], value: "raw", oldValue: "old" }]
+    const result = redactor.redactCommand({ type: "state.action.complete", payload: {}, diff } as any)
+    expect(result.diff).toEqual([
+      { type: "CHANGE", path: ["user", "password"], value: REDACTED, oldValue: REDACTED },
+    ])
+  })
+
+  test("does not throw on malformed state.action.complete payload with __proto__.action", () => {
+    const payload = JSON.parse('{"__proto__":{"action":{"path":"/user","args":[]}}}')
+
+    expect(() => redactPayload("state.action.complete", payload)).not.toThrow()
+  })
+
+  describe("with a malformed path", () => {
+    const noString = { toString: 1, valueOf: 1 }
+
+    test.each([
+      ["an object segment", ["vault", noString]],
+      ["a null segment", ["vault", null]],
+      ["a nested array segment", [["vault", "pin"]]],
+      ["an object", noString],
+      ["a boolean", true],
+    ])("masks the values it cannot place: %s", (_, path) => {
+      const entry = { type: "CHANGE", path, value: "raw", oldValue: "old" }
+      const masked = { value: REDACTED, oldValue: REDACTED }
+      const command = { type: "state.action.complete", payload: { diff: [entry] }, diff: [entry] }
+      const result = redactor.redactCommand(command as any) as any
+      expect(result.diff[0]).toMatchObject(masked)
+      expect(result.payload.diff[0]).toMatchObject(masked)
+
+      expect(redactPayload("state.values.response", { path, value: "raw" }).value).toBe(REDACTED)
+      expect(redactPayload("state.keys.response", { path, keys: ["raw"] }).keys).toBe(REDACTED)
+      expect(
+        redactPayload("state.values.change", { changes: [{ path, value: "raw" }] }).changes[0].value
+      ).toBe(REDACTED)
+      expect(redactor.redactState("raw", undefined, path as any)).toBe(REDACTED)
+
+      const action = { name: "@APPLY_PATCHES", path: "", args: [[{ path, value: "raw" }]] }
+      const patched = redactPayload("state.action.complete", { action })
+      expect(patched.action.args[0][0].value).toBe(REDACTED)
+    })
+
+    test("masks an MST patch whose path has no leading slash", () => {
+      const args = [[{ path: "password", value: "raw" }, { path: "name", value: "Ada" }]]
+      const action = { name: "@APPLY_PATCHES", path: "/user", args }
+      expect(redactPayload("state.action.complete", { action }).action.args[0]).toEqual([
+        { path: "password", value: REDACTED },
+        { path: "name", value: "Ada" },
+      ])
+    })
+
+    test("keeps numeric segments and values that have no path", () => {
+      const diff = [
+        { path: ["items", 0], value: "a" },
+        { value: { name: "Ada", password: "raw" } },
+      ]
+      const result = redactor.redactCommand({ type: "log", payload: {}, diff } as any)
+      expect(result.diff).toEqual([
+        { path: ["items", 0], value: "a" },
+        { value: { name: "Ada", password: REDACTED } },
+      ])
+    })
+  })
+})
+
+describe("pruneSeenConnections()", () => {
+  test("drops disconnected connections once their buffered events expire or buffer is cleared, while retaining their rules for late events", () => {
+    const seen = new Map<number, SeenConnection>([
+      [1, { id: 1, clientId: "app-a", mcpRedaction: { additionalRules: { sensitiveKeys: ["pin"] } } }],
+      [2, { id: 2, clientId: "app-a" }],
+      [3, { id: 3, clientId: "app-a" }],
+      [4, { id: 4, clientId: "app-b" }],
+    ])
+    const pruned = new Map<string, McpRedactionConfig>()
+
+    // Only connection 3 is active; buffer still holds an event from connection 2 (app-a)
+    pruneSeenConnections(seen, [{ id: 3 }], [{ connectionId: 2 } as any], pruned)
+    expect([...seen.keys()]).toEqual([2, 3])
+
+    // A late event from pruned connection 1 still gets connection 1's rules
+    const server = { connections: [{ id: 3, clientId: "app-a" }] } as any
+    const redactor = createRedactor(server, DEFAULT_SERVER_CONFIG, seen, pruned)
+    expect(redactor.redact({ pin: "1234", ok: 1 }, "app-a", 1)).toEqual({
+      pin: REDACTED,
+      ok: 1,
+    })
+    // Active connection 3 does not inherit pruned connection 1's rules
+    expect(redactor.redact({ pin: "1234", ok: 1 }, "app-a", 3)).toEqual({
+      pin: "1234",
+      ok: 1,
+    })
+
+    // Once the buffer is cleared, only active connection 3 remains
+    pruneSeenConnections(seen, [{ id: 3 }], [], pruned)
+    expect([...seen.keys()]).toEqual([3])
+  })
+
+  test("does not throw when pruning connections with malformed additionalRules", () => {
+    const seen = new Map<number, SeenConnection>([
+      [1, { id: 1, clientId: "app-a", mcpRedaction: { additionalRules: { sensitiveKeys: 123 as any } } }],
+      [2, { id: 2, clientId: "app-a", mcpRedaction: { additionalRules: { sensitiveKeys: "pin" as any } } }],
+    ])
+    const pruned = new Map<string, McpRedactionConfig>()
+
+    expect(() => pruneSeenConnections(seen, [], [], pruned)).not.toThrow()
+    expect(seen.size).toBe(0)
+
+    const redactor = createRedactor({ connections: [] } as any, DEFAULT_SERVER_CONFIG, seen, pruned)
+    expect(redactor.redact({ pin: "1234", ok: 1 }, "app-a", 2)).toEqual({
+      pin: REDACTED,
+      ok: 1,
+    })
+  })
+})
+
+describe("redactCommand() — rules written against the whole command", () => {
+  const redactor = (rules: McpRedactionRules) =>
+    createRedactor({ connections: [] } as any, { ...DEFAULT_SERVER_CONFIG, defaults: rules })
+
+  test("applies a payload.* state path rule", () => {
+    const command = { type: "log", payload: { message: { pin: "1234" } } }
+    const result = redactor({ statePathPatterns: ["payload.message.pin"] }).redactCommand(
+      command as any
+    )
+    expect(result.payload).toEqual({ message: { pin: REDACTED } })
+  })
+
+  test("applies key rules to every field of the command", () => {
+    const command = { type: "log", payload: {}, diff: [{ path: ["a"], value: "raw" }] }
+    expect(redactor({ sensitiveKeys: ["diff"] }).redactCommand(command as any).diff).toBe(REDACTED)
+
+    const important = { type: "log", payload: {}, important: { password: "raw" } }
+    expect(
+      redactor({ sensitiveKeys: ["password"] }).redactCommand(important as any).important
+    ).toEqual({ password: REDACTED })
+  })
+
+  test.each([
+    ["the command", "payload.value.pin"],
+    ["the payload", "value.pin"],
+    ["the state tree", "vault.pin"],
+  ])("applies a path rule anchored at %s to state data", (_, pattern) => {
+    const value = { pin: "1234", name: "Ada" }
+    const command = { type: "state.values.response", payload: { path: "vault", value } }
+    const result = redactor({ statePathPatterns: [pattern] }).redactCommand(command as any)
+    expect((result.payload as any).value).toEqual({ pin: REDACTED, name: "Ada" })
+  })
+
+  test("a mask from one anchor does not hide a pair's key from another", () => {
+    const value = [["a", "raw"], ["pin", "1234"]]
+    const command = { type: "state.values.response", payload: { path: "vault", value } }
+    const rules = { statePathPatterns: ["payload.value.0", "vault.pin"] }
+    expect((redactor(rules).redactCommand(command as any).payload as any).value).toEqual([
+      REDACTED,
+      ["pin", REDACTED],
+    ])
+  })
+})
+
+describe("redactCommand() — MST action with a malformed path", () => {
+  const redactor = createRedactor({ connections: [] } as any, DEFAULT_SERVER_CONFIG)
+  const args = [[{ op: "replace", path: "/password", value: "raw" }]]
+  const redactAction = (action: object) =>
+    (redactor.redactCommand({ type: "state.action.complete", payload: { action } } as any) as any)
+      .payload.action
+
+  test.each([
+    ["a path that is not a string", { name: "@APPLY_PATCHES", path: {}, args }],
+    ["patches with no path", { name: "@APPLY_PATCHES", args }],
+    ["a snapshot with no path", { name: "@APPLY_SNAPSHOT", args: [{ vault: "raw" }] }],
+    ["a named action with a null path", { name: "setVault", path: null, args: ["raw"] }],
+  ])("masks the args: %s", (_, action) => {
+    expect(redactAction(action).args).toBe(REDACTED)
+  })
+
+  test("leaves the args of an action that was never an MST one", () => {
+    expect(redactAction({ type: "cli/run", args: ["a"] }).args).toEqual(["a"])
+  })
+})
+
+describe("connection rules after pruning or out-of-order introductions", () => {
+  const value = { old: "previous", pin: "1234" }
+  const masked = { old: REDACTED, pin: REDACTED }
+  const withKey = (id: number, key: string): [number, SeenConnection] => [
+    id,
+    { id, clientId: "app", mcpRedaction: { additionalRules: { sensitiveKeys: [key] } } },
+  ]
+
+  test("a late event from a pruned connection keeps a later connection's rules", () => {
+    const seen = new Map([withKey(1, "old"), withKey(2, "pin")])
+    const pruned = new Map<string, McpRedactionConfig>()
+    pruneSeenConnections(seen, [], [{ connectionId: 2 } as any], pruned)
+
+    const redactor = createRedactor({ connections: [] } as any, DEFAULT_SERVER_CONFIG, seen, pruned)
+    expect(redactor.redact(value, "app", 1)).toEqual(masked)
+  })
+
+  test("a socket that opened first but introduced itself last still adds its rules", () => {
+    // The map is in introduction order; ids are in the order the sockets opened.
+    const seen = new Map<number, SeenConnection>([
+      [2, { id: 2, clientId: "app" }],
+      withKey(1, "pin"),
+    ])
+    const redactor = createRedactor({ connections: [] } as any, DEFAULT_SERVER_CONFIG, seen)
+    expect((redactor.redact(value, "app", 2) as any).pin).toBe(REDACTED)
+
+    pruneSeenConnections(seen, [], [{ connectionId: 2 } as any], new Map())
+    expect([...seen.keys()]).toEqual([2, 1])
+
+    // Connection 2 introduced itself first, so events from 1 never need its rules.
+    pruneSeenConnections(seen, [], [{ connectionId: 1 } as any], new Map())
+    expect([...seen.keys()]).toEqual([1])
   })
 })

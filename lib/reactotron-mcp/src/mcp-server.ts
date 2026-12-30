@@ -2,11 +2,17 @@ import { createServer as createHttpServer, type Server as HttpServer } from "htt
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js"
 import type ReactotronServer from "reactotron-core-server"
-import type { Command } from "reactotron-core-contract"
+import type { Command, McpRedactionConfig } from "reactotron-core-contract"
 
 import { registerResources } from "./resources"
 import { registerTools } from "./tools"
-import { DEFAULT_SERVER_CONFIG, type McpRedactionServerConfig } from "./redaction"
+import {
+  createRedactor,
+  pruneSeenConnections,
+  DEFAULT_SERVER_CONFIG,
+  type McpRedactionServerConfig,
+  type SeenConnection,
+} from "./redaction"
 
 export interface ReactotronMcpServer {
   start(port?: number): Promise<void>
@@ -55,11 +61,23 @@ export function createMcpServer(
   const BUFFER_SIZE = 500
   let commandListener: ((command: Command) => void) | null = null
 
+  const seenConnections = new Map<number, SeenConnection>()
+  const prunedConfigs = new Map<string, McpRedactionConfig>()
+
+  function rememberConnections() {
+    for (const { id, clientId, mcpRedaction } of reactotronServer.connections as SeenConnection[]) {
+      seenConnections.set(id, { id, clientId, mcpRedaction })
+    }
+  }
+
   function startBuffering() {
+    rememberConnections()
     commandListener = (command: Command) => {
+      rememberConnections()
       commandBuffer.push(stripSubscriptionCopyMetadata(command))
       if (commandBuffer.length > BUFFER_SIZE) {
         commandBuffer.shift()
+        pruneSeenConnections(seenConnections, reactotronServer.connections, commandBuffer, prunedConfigs)
       }
     }
     reactotronServer.on("command", commandListener as any)
@@ -71,6 +89,8 @@ export function createMcpServer(
       commandListener = null
     }
     commandBuffer.length = 0
+    seenConnections.clear()
+    prunedConfigs.clear()
   }
 
   /** Create a fresh McpServer instance with all resources/tools registered */
@@ -79,8 +99,15 @@ export function createMcpServer(
       { name: "reactotron", version: "0.1.0" },
       { capabilities: { resources: {}, tools: {} } }
     )
-    registerResources(mcp, reactotronServer, commandBuffer, serverRedactionConfig)
-    registerTools(mcp, reactotronServer, commandBuffer, serverRedactionConfig)
+    const config = serverRedactionConfig
+    const makeRedactor = () => {
+      if (seenConnections.size > reactotronServer.connections.length) {
+        pruneSeenConnections(seenConnections, reactotronServer.connections, commandBuffer, prunedConfigs)
+      }
+      return createRedactor(reactotronServer, config, seenConnections, prunedConfigs)
+    }
+    registerResources(mcp, reactotronServer, commandBuffer, makeRedactor)
+    registerTools(mcp, reactotronServer, commandBuffer, makeRedactor)
     return mcp
   }
 
@@ -157,6 +184,8 @@ export function createMcpServer(
 
       return new Promise<void>((resolve, reject) => {
         httpServer!.on("error", (err) => {
+          stopBuffering()
+          httpServer = null
           started = false
           listenPort = null
           reject(err)

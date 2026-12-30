@@ -1,4 +1,4 @@
-import type { McpRedactionRules, McpRedactionConfig } from "reactotron-core-contract"
+import type { Command, McpRedactionRules, McpRedactionConfig } from "reactotron-core-contract"
 import type ReactotronServer from "reactotron-core-server"
 
 export const REDACTED = "[REDACTED]"
@@ -77,14 +77,14 @@ export function resolveEffectiveRules(
     return null
   }
 
-  let rules = deepCopyRules(serverConfig.defaults)
+  let rules = copyValidRules(serverConfig.defaults)
 
   if (clientConfig.removeRules && serverConfig.allowClientRemoveRules) {
-    rules = subtractRules(rules, clientConfig.removeRules)
+    rules = subtractRules(rules, copyValidRules(clientConfig.removeRules))
   }
 
   if (clientConfig.additionalRules) {
-    rules = mergeRules(rules, clientConfig.additionalRules)
+    rules = mergeRules(rules, copyValidRules(clientConfig.additionalRules))
   }
 
   return rules
@@ -107,59 +107,348 @@ export function getClientRedactionConfig(server: ReactotronServer, clientId?: st
   return undefined
 }
 
+/** A connection's redaction config, kept after it closes because its events stay buffered. */
+export interface SeenConnection {
+  id: number
+  clientId: string
+  mcpRedaction?: McpRedactionConfig
+}
+
 /**
- * Scoped redactor that caches resolved rules per clientId. Create one per
+ * Scoped redactor that caches resolved rules per connection. Create one per
  * MCP request so a multi-event read does one resolve per distinct app.
+ *
+ * Pass the `connectionId` of any data that came from an event. Without it, the
+ * rules come from the app's live connection, which may not be the one that sent it.
  */
 export interface Redactor {
   /** Redact a generic payload (network entry, log event, action, etc.). */
-  redact(data: unknown, clientId?: string): unknown
+  redact(data: unknown, clientId?: string, connectionId?: number): unknown
   /** Redact a state payload anchored at `statePath` (pass "" for full tree). */
-  redactState(data: unknown, clientId: string | undefined, statePath: string): unknown
+  redactState(
+    data: unknown,
+    clientId: string | undefined,
+    statePath: string,
+    connectionId?: number
+  ): unknown
   /** Redact an AsyncStorage mutation payload (storage-key heuristic + deep walk). */
-  redactAsyncStorage(data: unknown, clientId?: string): unknown
+  redactAsyncStorage(data: unknown, clientId?: string, connectionId?: number): unknown
+  /** Redact a full Command using type-specific rules (AsyncStorage keys, statePathPatterns, etc.). */
+  redactCommand(cmd: Command): Command
 }
 
 const NO_CLIENT = "\0__no_client__"
 
+function isStringOrNumber(value: unknown): value is string | number {
+  return typeof value === "string" || typeof value === "number"
+}
+
+/** The dotted form of a state path, or null when it is malformed. No path means the root. */
+function normalizeStatePath(path: unknown): string | null {
+  if (path === undefined || path === null || path === "*") return ""
+  // Redux diffs send the path as an array of segments.
+  const segments = Array.isArray(path) ? path : [path]
+  return segments.every(isStringOrNumber) ? segments.join(".") : null
+}
+
+/** Convert an MST path ("/user/name", a JSON pointer) to a dotted state path. */
+function mstPathToStatePath(path: string): string {
+  return path
+    .split("/")
+    .filter(Boolean)
+    .map((segment) => segment.replace(/~1/g, "/").replace(/~0/g, "~"))
+    .join(".")
+}
+
+function isObject(value: unknown): value is Record<string, any> {
+  return value !== null && typeof value === "object"
+}
+
+/** Redact state found at `statePath`. A malformed path matches no rule, so its data is masked. */
+function redactAtStatePath(data: unknown, parsed: ParsedRules, statePath: string | null): unknown {
+  return statePath === null ? REDACTED : redactWithParsed(data, parsed, statePath)
+}
+
+/**
+ * Combine two redactions of the same data, so a value that either one masked stays masked.
+ * Where strings differ, `b` wins, so `b` must be the redaction that applied path rules throughout.
+ */
+function mergeMasks(a: unknown, b: unknown): unknown {
+  if (a === REDACTED || b === REDACTED) return REDACTED
+  // Both redactions keep the same Date instance, which must not be walked as an object.
+  if (a === b || !isObject(a) || !isObject(b)) return b
+  if (Array.isArray(b)) return b.map((item, i) => mergeMasks(a[i], item))
+  return Object.fromEntries(Object.entries(b).map(([key, value]) => [key, mergeMasks(a[key], value)]))
+}
+
+/** Also redact `field` with paths anchored at `statePath`, not only the payload root. */
+function reanchorField(
+  original: unknown,
+  redacted: unknown,
+  field: string,
+  statePath: string | null,
+  parsed: ParsedRules
+): void {
+  if (!isObject(original) || !isObject(redacted)) return
+  if (field in original && redacted[field] !== REDACTED) {
+    redacted[field] = mergeMasks(
+      redacted[field],
+      redactAtStatePath(original[field], parsed, statePath)
+    )
+  }
+}
+
+/**
+ * Whether a state.keys.response `keys` value really is a list of key names.
+ * Older reactotron-redux versions answer a values request that has no path
+ * with a keys response whose `keys` is the whole state.
+ */
+export function isKeyList(keys: unknown): keys is string[] {
+  return Array.isArray(keys) && keys.every((key) => typeof key === "string")
+}
+
+function withoutPaths(parsed: ParsedRules): ParsedRules {
+  return parsed.trackPaths ? { ...parsed, trackPaths: false } : parsed
+}
+
+function redactStateKeys(keys: unknown, parsed: ParsedRules, statePath: string | null): unknown {
+  if (statePath === null) return REDACTED
+  if (!isKeyList(keys)) return redactWithParsed(keys, parsed, statePath)
+  // Anchoring the list itself would mask names under "vault.*" that a state snapshot shows.
+  return isRedactedStatePath(statePath, parsed) ? REDACTED : redactWithParsed(keys, withoutPaths(parsed))
+}
+
+/** Redact a Redux state diff, where each entry's path names its bare values. */
+function redactDiff(diff: unknown, parsed: ParsedRules): unknown {
+  if (!Array.isArray(diff)) return redactWithParsed(diff, parsed)
+  const redacted = redactWithParsed(diff, withoutPaths(parsed))
+  if (Array.isArray(redacted)) {
+    redacted.forEach((entry, i) => {
+      const statePath = normalizeStatePath(diff[i]?.path)
+      reanchorField(diff[i], entry, "value", statePath, parsed)
+      reanchorField(diff[i], entry, "oldValue", statePath, parsed)
+    })
+  }
+  return redacted
+}
+
+/** Whether an action came from MST, even when its path is malformed or missing. */
+function isMstAction(action: Record<string, any>): boolean {
+  return (
+    action.path !== undefined ||
+    action.name === "@APPLY_PATCHES" ||
+    action.name === "@APPLY_SNAPSHOT"
+  )
+}
+
+/** Redact MST action args, which hold state relative to the node at the action's path. */
+function redactMstArgs(action: Record<string, any>, parsed: ParsedRules): unknown {
+  if (typeof action.path !== "string") return REDACTED
+  const nodePath = mstPathToStatePath(action.path)
+  const redactArg = (arg: unknown) => redactWithParsed(arg, parsed, nodePath)
+
+  if (action.name !== "@APPLY_PATCHES") return action.args.map(redactArg)
+
+  return action.args.map((patches: unknown) => {
+    if (!Array.isArray(patches)) return redactArg(patches)
+    if (isRedactedStatePath(nodePath, parsed)) return REDACTED
+    const redacted = redactWithParsed(patches, withoutPaths(parsed))
+    if (Array.isArray(redacted)) {
+      redacted.forEach((patch, i) => {
+        const patchPath = patches[i]?.path ?? ""
+        const statePath = isStringOrNumber(patchPath)
+          ? mstPathToStatePath(`${action.path}/${patchPath}`)
+          : null
+        reanchorField(patches[i], patch, "value", statePath, parsed)
+      })
+    }
+    return redacted
+  })
+}
+
+function mergePrunedConfig(
+  a: McpRedactionConfig | undefined,
+  b: McpRedactionConfig | undefined,
+): McpRedactionConfig {
+  const rulesA = a?.additionalRules ? copyValidRules(a.additionalRules) : undefined
+  const rulesB = b?.additionalRules ? copyValidRules(b.additionalRules) : undefined
+  const additionalRules =
+    rulesA && rulesB ? mergeRules(rulesA, rulesB) : rulesA ?? rulesB
+  return {
+    ...(additionalRules ? { additionalRules } : {}),
+    disableRedaction: Boolean(a?.disableRedaction) && Boolean(b?.disableRedaction),
+  }
+}
+
+/**
+ * Drop disconnected entries from `seenConnections` once no buffered command
+ * references them or an earlier connection of the same app, folding their
+ * rules into `prunedConfigs` so late events from replaced sockets stay covered.
+ *
+ * `seenConnections` must be in the order the apps introduced themselves. Ids do not
+ * give that order, because the relay assigns an id as soon as a socket opens.
+ */
+export function pruneSeenConnections(
+  seenConnections: Map<number, SeenConnection>,
+  activeConnections: ReadonlyArray<{ id: number }>,
+  commandBuffer: ReadonlyArray<Command>,
+  prunedConfigs?: Map<string, McpRedactionConfig>,
+): void {
+  const activeIds = new Set(activeConnections.map((c) => c.id))
+  const bufferedIds = new Set(commandBuffer.map((cmd) => cmd.connectionId))
+  const bufferedClients = new Set<string>()
+
+  for (const [id, conn] of seenConnections) {
+    if (bufferedIds.has(id)) bufferedClients.add(conn.clientId)
+    if (activeIds.has(id) || bufferedClients.has(conn.clientId)) continue
+    if (prunedConfigs) {
+      const prev = prunedConfigs.get(conn.clientId)
+      prunedConfigs.set(
+        conn.clientId,
+        prev ? mergePrunedConfig(prev, conn.mcpRedaction) : mergePrunedConfig(conn.mcpRedaction, conn.mcpRedaction)
+      )
+    }
+    seenConnections.delete(id)
+  }
+}
+
 export function createRedactor(
   server: ReactotronServer,
   serverRedactionConfig: McpRedactionServerConfig,
+  seenConnections: ReadonlyMap<number, SeenConnection> = new Map(),
+  prunedConfigs: ReadonlyMap<string, McpRedactionConfig> = new Map(),
 ): Redactor {
-  const cache = new Map<string, ParsedRules | null>()
+  const cache = new Map<string | number, ParsedRules | null>()
 
-  function parsedFor(clientId?: string): ParsedRules | null {
-    const key = clientId ?? NO_CLIENT
-    if (cache.has(key)) return cache.get(key)!
-    const clientConfig = getClientRedactionConfig(server, clientId)
-    const rules = resolveEffectiveRules(serverRedactionConfig, clientConfig)
+  /**
+   * An event gets the rules of the connection that sent it plus those of the
+   * app's later connections, so a reconnect can add rules but never drop them.
+   * A pruned sender's place in that order is gone, so its events get them all.
+   */
+  function rulesFor(clientId?: string, connectionId?: number): McpRedactionRules | null {
+    const sender = connectionId === undefined ? undefined : seenConnections.get(connectionId)
+    const appId = sender ? sender.clientId : clientId
+    const connections = [...seenConnections.values()].filter((c) => c.clientId === appId)
+
+    let configs: (McpRedactionConfig | undefined)[]
+    if (sender) {
+      configs = connections.slice(connections.indexOf(sender)).map((c) => c.mcpRedaction)
+    } else {
+      configs = [getClientRedactionConfig(server, clientId)]
+      if (connectionId !== undefined && clientId) {
+        configs.push(...connections.map((c) => c.mcpRedaction))
+        const pruned = prunedConfigs.get(clientId)
+        if (pruned) configs.push(pruned)
+      }
+    }
+
+    return configs
+      .map((config) => resolveEffectiveRules(serverRedactionConfig, config))
+      .reduce((a, b) => (a && b ? mergeRules(a, b) : a ?? b))
+  }
+
+  function parsedFor(clientId?: string, connectionId?: number): ParsedRules | null {
+    const key = connectionId ?? clientId ?? NO_CLIENT
+    const cached = cache.get(key)
+    if (cached !== undefined) return cached
+    const rules = rulesFor(clientId, connectionId)
     const parsed = rules ? parseRules(rules) : null
     cache.set(key, parsed)
     return parsed
   }
 
   return {
-    redact(data, clientId) {
-      const parsed = parsedFor(clientId)
+    redact(data, clientId, connectionId) {
+      const parsed = parsedFor(clientId, connectionId)
       return parsed ? redactWithParsed(data, parsed) : data
     },
-    redactState(data, clientId, statePath) {
-      const parsed = parsedFor(clientId)
-      return parsed ? redactWithParsed(data, parsed, statePath) : data
+    redactState(data, clientId, statePath, connectionId) {
+      const parsed = parsedFor(clientId, connectionId)
+      return parsed ? redactAtStatePath(data, parsed, normalizeStatePath(statePath)) : data
     },
-    redactAsyncStorage(data, clientId) {
-      const parsed = parsedFor(clientId)
-      if (!parsed) return data
-      return redactWithParsed(redactAsyncStorageWithParsed(data, parsed), parsed)
+    redactAsyncStorage(data, clientId, connectionId) {
+      const parsed = parsedFor(clientId, connectionId)
+      return parsed ? redactAsyncStorageMutation(data, parsed) : data
+    },
+    redactCommand(cmd) {
+      const parsed = parsedFor(cmd.clientId, cmd.connectionId)
+      if (!parsed) return cmd
+
+      const payload = cmd.payload
+      const redactedPayload = redactWithParsed(payload, parsed)
+
+      if (isObject(payload) && isObject(redactedPayload)) {
+        if (cmd.type === "asyncStorage.mutation") {
+          if ("data" in payload && redactedPayload.data !== REDACTED) {
+            redactedPayload.data = mergeMasks(
+              redactedPayload.data,
+              redactAsyncStorageMutation(payload.data, parsed)
+            )
+          }
+        } else if (cmd.type === "state.values.response") {
+          reanchorField(payload, redactedPayload, "value", normalizeStatePath(payload.path), parsed)
+        } else if (cmd.type === "state.keys.response") {
+          if ("keys" in payload && redactedPayload.keys !== REDACTED) {
+            redactedPayload.keys = mergeMasks(
+              redactStateKeys(payload.keys, parsed, normalizeStatePath(payload.path)),
+              redactedPayload.keys
+            )
+          }
+        } else if (cmd.type === "state.backup.response") {
+          reanchorField(payload, redactedPayload, "state", "", parsed)
+        } else if (cmd.type === "state.action.complete") {
+          if ("diff" in payload && redactedPayload.diff !== REDACTED) {
+            redactedPayload.diff = mergeMasks(
+              redactDiff(payload.diff, parsed),
+              redactedPayload.diff
+            )
+          }
+          const { action } = payload
+          const redactedAction = redactedPayload.action
+          if (
+            isObject(action) &&
+            isObject(redactedAction) &&
+            isMstAction(action) &&
+            Array.isArray(action.args) &&
+            redactedAction.args !== REDACTED
+          ) {
+            redactedAction.args = mergeMasks(redactMstArgs(action, parsed), redactedAction.args)
+          }
+        } else if (
+          cmd.type === "state.values.change" &&
+          Array.isArray(payload.changes) &&
+          Array.isArray(redactedPayload.changes)
+        ) {
+          redactedPayload.changes.forEach((entry: unknown, i: number) =>
+            reanchorField(
+              payload.changes[i],
+              entry,
+              "value",
+              normalizeStatePath(payload.changes[i]?.path),
+              parsed
+            )
+          )
+        }
+      }
+
+      // A rule can also be written against the whole command, such as "payload.message.pin".
+      return mergeMasks(
+        { ...cmd, diff: redactDiff(cmd.diff, parsed), payload: redactedPayload },
+        redactWithParsed(cmd, parsed)
+      ) as Command
     },
   }
 }
 
-function deepCopyRules(rules: McpRedactionRules): McpRedactionRules {
+/** Copy the usable rules. An app's rules arrive over the wire, so they can have any shape. */
+function copyValidRules(rules: McpRedactionRules): McpRedactionRules {
+  const validRules = (list: unknown) =>
+    (Array.isArray(list) ? list : [list]).filter(isStringOrNumber).map(String)
+
   return {
-    sensitiveKeys: rules.sensitiveKeys ? [...rules.sensitiveKeys] : [],
-    statePathPatterns: rules.statePathPatterns ? [...rules.statePathPatterns] : [],
-    valuePatterns: rules.valuePatterns ? [...rules.valuePatterns] : [],
+    sensitiveKeys: validRules(rules.sensitiveKeys),
+    statePathPatterns: validRules(rules.statePathPatterns),
+    valuePatterns: validRules(rules.valuePatterns),
   }
 }
 
@@ -191,44 +480,42 @@ function dedupe(arr: string[]): string[] {
 
 const MAX_JSON_STRING_DEPTH = 5
 const MAX_JSON_PARSE_LENGTH = 1_000_000
+/** How a non-empty JSON object or array starts. Text such as "[info] ..." does not match. */
+const JSON_START_RE = /^(?:\{\s*"|\[\s*(?:["{[]|(?:-?\d[\d.eE+-]*|true|false|null)\s*,))/
 
 /** Precomputed form of a rules object, reused across redact() calls. */
 interface ParsedRules {
   sensitiveKeysLower: Set<string>
-  /** All valuePatterns folded into a single alternation; null when no valid patterns. */
-  combinedValueRegex: RegExp | null
+  valueRegexes: { all: RegExp[]; custom: RegExp[] }
   statePathPatterns: string[]
   /** Cached `statePathPatterns.length > 0` — gates path-string allocation. */
   trackPaths: boolean
 }
 
-/**
- * Validate each pattern individually so one bad regex doesn't kill the rest,
- * then fold the survivors into a single alternation for one-pass matching.
- */
-function compileCombinedValueRegex(patterns: string[]): RegExp | null {
-  const valid: string[] = []
+// Only the built-in, capture-free patterns can share a fast negative check.
+const BUILTIN_PATTERNS = new Set(DEFAULT_REDACTION_RULES.valuePatterns)
+const HAS_BUILTIN_TOKEN = new RegExp([...BUILTIN_PATTERNS].join("|"))
+
+function compileValueRegexes(patterns: string[]): ParsedRules["valueRegexes"] {
+  const all: RegExp[] = []
+  const custom: RegExp[] = []
   for (const pattern of patterns) {
     try {
-      new RegExp(pattern)
-      valid.push(pattern)
+      const regex = new RegExp(pattern, "g")
+      all.push(regex)
+      if (!BUILTIN_PATTERNS.has(pattern)) custom.push(regex)
     } catch {
       // Invalid regex — skip
     }
   }
-  if (valid.length === 0) return null
-  try {
-    return new RegExp(valid.map((p) => `(?:${p})`).join("|"), "g")
-  } catch {
-    return null
-  }
+  return { all, custom }
 }
 
 function parseRules(rules: McpRedactionRules): ParsedRules {
   const statePathPatterns = rules.statePathPatterns ?? []
   return {
     sensitiveKeysLower: new Set((rules.sensitiveKeys ?? []).map((k) => k.toLowerCase())),
-    combinedValueRegex: compileCombinedValueRegex(rules.valuePatterns ?? []),
+    valueRegexes: compileValueRegexes(rules.valuePatterns ?? []),
     statePathPatterns,
     trackPaths: statePathPatterns.length > 0,
   }
@@ -254,6 +541,7 @@ export function redact(data: unknown, rules: McpRedactionRules, currentPath = ""
 }
 
 function redactWithParsed(data: unknown, parsed: ParsedRules, currentPath = ""): unknown {
+  if (currentPath && isRedactedStatePath(currentPath, parsed)) return REDACTED
   return redactValue(data, makeContext(parsed), currentPath)
 }
 
@@ -265,15 +553,43 @@ function redactValue(data: unknown, ctx: RedactionContext, currentPath: string):
   }
 
   if (typeof data !== "object") return data
+  if (data instanceof Date) return data
 
   if (Array.isArray(data)) {
-    if (!ctx.parsed.trackPaths) {
-      return data.map((item) => redactValue(item, ctx, ""))
-    }
-    return data.map((item, i) => redactValue(item, ctx, currentPath ? `${currentPath}.${i}` : String(i)))
+    if (ctx.seen.has(data)) return [REDACTED]
+    ctx.seen.add(data)
+    // Maps and React Native FormData fields arrive as a list of [key, value] pairs.
+    const isPairList = data.every((item) => Array.isArray(item) && item.length === 2)
+    const items = data.map((item, i) => {
+      const itemPath = ctx.parsed.trackPaths ? joinPath(currentPath, String(i)) : ""
+      if (item != null && itemPath && matchesStatePath(itemPath, ctx.parsed.statePathPatterns)) {
+        return REDACTED
+      }
+      const redacted = redactValue(item, ctx, itemPath)
+      if (isPairList && Array.isArray(redacted) && isRedactedKey(item[0], ctx, currentPath)) {
+        redacted[1] = REDACTED
+      }
+      return redacted
+    })
+    ctx.seen.delete(data)
+    return items
   }
 
   return redactObject(data as Record<string, unknown>, ctx, currentPath)
+}
+
+function joinPath(parent: string, key: string): string {
+  return parent ? `${parent}.${key}` : key
+}
+
+/** Whether a rule masks the value stored under `key` in the container at `currentPath`. */
+function isRedactedKey(key: unknown, ctx: RedactionContext, currentPath: string): boolean {
+  if (typeof key !== "string") return false
+  const { sensitiveKeysLower, statePathPatterns, trackPaths } = ctx.parsed
+  return (
+    sensitiveKeysLower.has(key.toLowerCase()) ||
+    (trackPaths && matchesStatePath(joinPath(currentPath, key), statePathPatterns))
+  )
 }
 
 function redactObject(
@@ -295,32 +611,29 @@ function redactObject(
       continue
     }
 
-    if (trackPaths) {
-      const childPath = currentPath ? `${currentPath}.${key}` : key
-      if (matchesStatePath(childPath, ctx.parsed.statePathPatterns)) {
-        result[key] = REDACTED
-        continue
-      }
-      result[key] = redactValue(value, ctx, childPath)
-    } else {
-      result[key] = redactValue(value, ctx, "")
-    }
+    const childPath = trackPaths ? joinPath(currentPath, key) : ""
+    result[key] = trackPaths && matchesStatePath(childPath, ctx.parsed.statePathPatterns)
+      ? REDACTED
+      : redactValue(value, ctx, childPath)
   }
 
+  ctx.seen.delete(obj)
   return result
 }
 
 function redactStringValue(value: string, ctx: RedactionContext): string {
-  let result = value
-  const { sensitiveKeysLower, combinedValueRegex } = ctx.parsed
+  const { sensitiveKeysLower, valueRegexes, trackPaths } = ctx.parsed
 
   // Detect JSON strings and redact their contents by parsing → redacting → re-stringifying.
   // Guarded by depth limit (nested JSON.stringify layers) and size limit (avoid parsing huge strings).
-  if (ctx.jsonStringDepth < MAX_JSON_STRING_DEPTH && result.length <= MAX_JSON_PARSE_LENGTH) {
-    const trimmed = result.trim()
-    if ((trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"))) {
+  const trimmed = value.trim()
+  if ((trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"))) {
+    if (value.length > MAX_JSON_PARSE_LENGTH) {
+      // Key and path rules cannot check it, so none of it can be shown.
+      if ((sensitiveKeysLower.size > 0 || trackPaths) && JSON_START_RE.test(trimmed)) return REDACTED
+    } else if (ctx.jsonStringDepth < MAX_JSON_STRING_DEPTH) {
       try {
-        const parsed = JSON.parse(result)
+        const parsed = JSON.parse(value)
         if (typeof parsed === "object" && parsed !== null) {
           const innerCtx = makeContext(ctx.parsed, ctx.jsonStringDepth + 1)
           return JSON.stringify(redactValue(parsed, innerCtx, ""))
@@ -331,59 +644,181 @@ function redactStringValue(value: string, ctx: RedactionContext): string {
     }
   }
 
-  // Redact URL query parameters whose names match sensitiveKeys
-  if (sensitiveKeysLower.size > 0) {
-    if (result.includes("?")) {
-      result = redactUrlQueryParams(result, sensitiveKeysLower)
-    } else if (looksLikeFormEncoded(result)) {
-      result = redactParams(result, sensitiveKeysLower)
-    }
+  const paramRanges =
+    sensitiveKeysLower.size > 0 && value.includes("=") ? findParamRanges(value, sensitiveKeysLower) : []
+  let ranges = paramRanges.concat(findPatternRanges(value, valueRegexes))
+  if (paramRanges.length) {
+    // Masking a parameter can hide the start of a match, or shorten a value so that a pattern
+    // matches. Either text alone would expose something, so mask the matches from both.
+    const maskedMatches = findPatternRanges(maskRanges(value, paramRanges), valueRegexes)
+    ranges = ranges.concat(mapMaskedRanges(maskedMatches, paramRanges))
   }
+  return maskRanges(value, ranges)
+}
 
-  if (combinedValueRegex) {
-    combinedValueRegex.lastIndex = 0
-    result = result.replace(combinedValueRegex, REDACTED)
+type TextRange = [start: number, end: number]
+
+function findPatternRanges(value: string, { all, custom }: ParsedRules["valueRegexes"]): TextRange[] {
+  const regexes = all.length !== custom.length && HAS_BUILTIN_TOKEN.test(value) ? all : custom
+
+  // Match the original text so a partial match cannot expose the rest of another token.
+  const ranges: TextRange[] = []
+  try {
+    for (const regex of regexes) {
+      regex.lastIndex = 0
+      let match: RegExpExecArray | null
+      while ((match = regex.exec(value))) {
+        if (match[0].length === 0) {
+          regex.lastIndex++
+          continue
+        }
+        ranges.push([match.index, regex.lastIndex])
+      }
+    }
+  } catch {
+    // V8 can reject an oversized pattern on first use.
+    return [[0, value.length]]
   }
-  return result
+  return ranges
+}
+
+/** Replace every range with a mask. Overlapping ranges share one. */
+function maskRanges(value: string, ranges: TextRange[]): string {
+  if (!ranges.length) return value
+
+  ranges.sort((a, b) => a[0] - b[0])
+  let result = ""
+  let end = 0
+  for (const [start, stop] of ranges) {
+    if (start >= end) result += value.slice(end, start) + REDACTED
+    end = Math.max(end, stop)
+  }
+  return result + value.slice(end)
 }
 
 /**
- * Detect a form-urlencoded body string (e.g. "user=alice&password=x"). The
- * strict `^k=v(&k=v)*$` anchor avoids false positives on prose like "x=5".
+ * Convert ranges in the output of `maskRanges(value, masked)` back to ranges in `value`.
+ * An index inside a mask becomes the end of the text it replaced.
  */
-const FORM_ENCODED_RE = /^[\w.\-+~*[\]%]+=[^&]*(?:&[\w.\-+~*[\]%]+=[^&]*)*$/
-function looksLikeFormEncoded(value: string): boolean {
-  if (!value || value.length > 8192) return false
-  return FORM_ENCODED_RE.test(value)
-}
+function mapMaskedRanges(maskedMatches: TextRange[], masked: TextRange[]): TextRange[] {
+  if (!maskedMatches.length) return []
 
-/** Redact matching parameters in a form body or URL query string. */
-function redactParams(value: string, sensitiveKeysLower: Set<string>): string {
-  return value.split("&").map((param) => {
-    const eqIndex = param.indexOf("=")
-    if (eqIndex === -1) return param
-    const name = param.slice(0, eqIndex)
-    if (sensitiveKeysLower.has(name.toLowerCase())) {
-      return `${name}=${REDACTED}`
+  const count = masked.length
+  const maskedStarts = new Array<number>(count)
+  const maskedEnds = new Array<number>(count)
+  let shift = 0
+  for (let i = 0; i < count; i++) {
+    const [start, end] = masked[i]
+    const ms = start + shift
+    const me = ms + REDACTED.length
+    maskedStarts[i] = ms
+    maskedEnds[i] = me
+    shift += REDACTED.length - (end - start)
+  }
+
+  const toUnmasked = (index: number): number => {
+    let lo = 0
+    let hi = count - 1
+    let found = -1
+    while (lo <= hi) {
+      const mid = (lo + hi) >>> 1
+      if (maskedStarts[mid] < index) {
+        found = mid
+        lo = mid + 1
+      } else {
+        hi = mid - 1
+      }
     }
-    return param
-  }).join("&")
+    if (found === -1) return index
+    const end = masked[found][1]
+    return index <= maskedEnds[found] ? end : end + (index - maskedEnds[found])
+  }
+
+  return maskedMatches.map(([start, end]) => [toUnmasked(start), toUnmasked(end)])
 }
 
-/** Redact query parameter values in URLs where the param name matches sensitiveKeys. */
-function redactUrlQueryParams(value: string, sensitiveKeysLower: Set<string>): string {
-  const qIndex = value.indexOf("?")
-  if (qIndex === -1) return value
+function isSensitiveParam(
+  name: string,
+  sensitiveKeysLower: Set<string>,
+  inFragment: boolean
+): boolean {
+  if (sensitiveKeysLower.has(name.toLowerCase())) return true
+  // Hash routers put a slash before the first parameter: "#/access_token=...".
+  const formName = (inFragment ? name.replace(/^\//, "") : name).replace(/\+/g, " ")
+  try {
+    return sensitiveKeysLower.has(decodeURIComponent(formName).toLowerCase())
+  } catch {
+    return sensitiveKeysLower.has(formName.toLowerCase())
+  }
+}
 
-  const base = value.slice(0, qIndex + 1)
-  const queryString = value.slice(qIndex + 1)
+/**
+ * Find the values of sensitive parameters in a form body, or in the query and
+ * fragment of any URL in the text.
+ *
+ * Whitespace must never end a masked value: "?authorization=Bearer abc" has a
+ * space inside the secret, and nothing tells it apart from prose after a URL.
+ */
+function findParamRanges(value: string, sensitiveKeysLower: Set<string>): TextRange[] {
+  const ranges: TextRange[] = []
+  let position = 0
+  let inQuery = false
+  let inFragment = false
+  let masking = false
+  /** The text since the last delimiter, or null once it holds a "=". A name can contain spaces. */
+  let nameStart: string | null = ""
 
-  // Handle fragment after query string
-  const hashIndex = queryString.indexOf("#")
-  const qs = hashIndex === -1 ? queryString : queryString.slice(0, hashIndex)
-  const fragment = hashIndex === -1 ? "" : queryString.slice(hashIndex)
+  for (const part of value.split(/([?#&\s])/)) {
+    const partStart = position
+    position += part.length
 
-  return base + redactParams(qs, sensitiveKeysLower) + fragment
+    // A "#" ends a query. In a form or fragment value it is an ordinary character.
+    if (part === "&" || (part === "#" && inQuery)) masking = false
+    if (masking) ranges[ranges.length - 1][1] = position
+
+    if (/^\s$/.test(part)) {
+      inQuery = false
+      inFragment = false
+      if (nameStart !== null) nameStart += part
+      continue
+    }
+    if (masking) continue
+
+    if (part === "?" || part === "#") {
+      inQuery = part === "?"
+      inFragment = part === "#"
+    }
+    if (part === "?" || part === "#" || part === "&") {
+      nameStart = ""
+      continue
+    }
+
+    const eqIndex = part.indexOf("=")
+    if (eqIndex === -1) {
+      if (nameStart !== null) nameStart += part
+      continue
+    }
+    const name = part.slice(0, eqIndex)
+    masking =
+      isSensitiveParam(name, sensitiveKeysLower, inFragment) ||
+      (nameStart ? isSensitiveParam(nameStart + name, sensitiveKeysLower, inFragment) : false)
+    nameStart = null
+    if (masking) ranges.push([partStart + eqIndex + 1, position])
+  }
+  return ranges
+}
+
+/**
+ * Whether a rule masks the value at `statePath` or one of its ancestors. The
+ * walk only checks keys below its starting point, so a bare value needs this.
+ */
+function isRedactedStatePath(statePath: string, parsed: ParsedRules): boolean {
+  // Compare whole segments, but as a substring: a key can itself contain dots.
+  const dotted = `.${statePath.toLowerCase()}.`
+  for (const key of parsed.sensitiveKeysLower) {
+    if (dotted.includes(`.${key}.`)) return true
+  }
+  return matchesStatePath(statePath, parsed.statePathPatterns)
 }
 
 function matchesStatePath(currentPath: string, patterns: string[]): boolean {
@@ -394,7 +829,7 @@ function matchesStatePath(currentPath: string, patterns: string[]): boolean {
       if (currentPath.startsWith(prefix + ".") && currentPath.length > prefix.length + 1) {
         return true
       }
-    } else if (currentPath === pattern) {
+    } else if (currentPath === pattern || currentPath.startsWith(pattern + ".")) {
       return true
     }
   }
@@ -422,6 +857,10 @@ function storageKeyIsSensitive(storageKey: string, sensitiveKeysLower: Set<strin
 export function redactAsyncStorageData(data: unknown, rules: McpRedactionRules): unknown {
   if (data === null || data === undefined) return data
   return redactAsyncStorageWithParsed(data, parseRules(rules))
+}
+
+function redactAsyncStorageMutation(data: unknown, parsed: ParsedRules): unknown {
+  return redactWithParsed(redactAsyncStorageWithParsed(data, parsed), parsed)
 }
 
 function redactAsyncStorageWithParsed(data: unknown, parsed: ParsedRules): unknown {

@@ -10,7 +10,7 @@ import {
   summarizeCommand,
   summarizeNetworkEntry,
 } from "./serialization"
-import { createRedactor, type McpRedactionServerConfig, type Redactor } from "./redaction"
+import type { Redactor } from "./redaction"
 
 interface AppInfo {
   id: number
@@ -67,7 +67,7 @@ function filterByClient(commands: Command[], server: ReactotronServer): Command[
 
 /** Must run before summarizing: a truncated body no longer parses, so key rules would skip it. */
 function redactPayload(cmd: Command, redactor: Redactor): Command {
-  return { ...cmd, payload: redactor.redact(cmd.payload, cmd.clientId) } as Command
+  return { ...cmd, payload: redactor.redact(cmd.payload, cmd.clientId, cmd.connectionId) } as Command
 }
 
 function json(uri: URL, data: unknown, guidance?: string) {
@@ -84,17 +84,17 @@ export function registerResources(
   mcp: McpServer,
   server: ReactotronServer,
   commandBuffer: Command[],
-  serverRedactionConfig: McpRedactionServerConfig
+  makeRedactor: () => Redactor
 ) {
   mcp.registerResource("timeline", "reactotron://timeline", {
     description: "Read this first to understand what's happening in the app. Returns summarized debug events (type, timestamp, and a short preview) newest-first. Payloads are stripped to keep the response small. Use the timeline_by_type resource template to get full event data filtered by type (e.g. reactotron://timeline/api.response).",
     mimeType: "application/json",
   }, async (uri) => {
-    const redactor = createRedactor(server, serverRedactionConfig)
+    const redactor = makeRedactor()
     const meta = connectionMeta(server)
     const events = filterByClient(commandBuffer, server)
     const summarized = [...events].reverse().map((cmd) =>
-      summarizeCommand(redactPayload(cmd, redactor))
+      summarizeCommand(redactor.redactCommand(cmd))
     )
     return json(uri, { _meta: meta, eventCount: events.length, events: summarized },
       "Events are summarized. Use the timeline_by_type resource (e.g. reactotron://timeline/api.response) to get full payloads for a specific event type.")
@@ -123,13 +123,11 @@ export function registerResources(
       mimeType: "application/json",
     },
     async (uri, { type }) => {
-      const redactor = createRedactor(server, serverRedactionConfig)
+      const redactor = makeRedactor()
       const meta = connectionMeta(server)
       const events = filterByClient(commandBuffer, server)
         .filter((c) => c.type === type)
-      const redactedEvents = [...events].reverse().map((cmd) =>
-        redactor.redact(cmd, cmd.clientId)
-      )
+      const redactedEvents = events.reverse().map((cmd) => redactor.redactCommand(cmd))
       return json(uri, { _meta: meta, type, eventCount: events.length, events: redactedEvents },
         `Too many ${type} events to return in full. Try clear_timeline to reset, then reproduce the issue to capture fewer events.`)
     }
@@ -139,7 +137,7 @@ export function registerResources(
     description: "Latest cached Redux/MST state snapshot. May be stale — use the request_state tool for a fresh snapshot. Returns no_state_received if the app hasn't sent state yet.",
     mimeType: "application/json",
   }, async (uri) => {
-    const redactor = createRedactor(server, serverRedactionConfig)
+    const redactor = makeRedactor()
     const meta = connectionMeta(server)
     const app = getSingleApp(server)
     let latest: Command | undefined
@@ -157,7 +155,7 @@ export function registerResources(
     // payload.path anchors state-path patterns when the cached snapshot is a
     // subtree (from a prior request_state with a path).
     const statePath = (latest?.payload as { path?: string } | undefined)?.path ?? ""
-    const redactedState = redactor.redactState(stateValue, latest?.clientId, statePath)
+    const redactedState = redactor.redactState(stateValue, latest?.clientId, statePath, latest?.connectionId)
     return json(uri, { _meta: meta, state: redactedState },
       "State is too large. Use the request_state tool with a path like 'user.profile' to fetch a specific slice. Use request_state_keys to explore the state shape first.")
   })
@@ -166,7 +164,7 @@ export function registerResources(
     description: "Captured HTTP requests and responses. Each entry shows URL, method, status, duration, headers, and previews of request/response bodies (truncated to 500 chars). Use timeline_by_type with type 'api.response' for full request/response data.",
     mimeType: "application/json",
   }, async (uri) => {
-    const redactor = createRedactor(server, serverRedactionConfig)
+    const redactor = makeRedactor()
     const meta = connectionMeta(server)
     const networkCommands = filterByClient(
       commandBuffer.filter((c) => c.type === "api.response"),
@@ -192,13 +190,13 @@ export function registerResources(
     description: "Performance benchmark results from connected apps, sorted by time. Each has title, steps, and durations.",
     mimeType: "application/json",
   }, async (uri) => {
-    const redactor = createRedactor(server, serverRedactionConfig)
+    const redactor = makeRedactor()
     const meta = connectionMeta(server)
     const benchmarks = filterByClient(
       commandBuffer.filter((c) => c.type === "benchmark.report"),
       server
     ).map((c) =>
-      redactor.redact({ date: c.date, clientId: c.clientId, ...c.payload }, c.clientId)
+      redactor.redact({ date: c.date, clientId: c.clientId, ...c.payload }, c.clientId, c.connectionId)
     )
     return json(uri, { _meta: meta, benchmarks })
   })
@@ -207,14 +205,19 @@ export function registerResources(
     description: "State subscription changes. Shows values at subscribed paths whenever they change. Use the subscribe_state tool to add subscriptions.",
     mimeType: "application/json",
   }, async (uri) => {
-    const redactor = createRedactor(server, serverRedactionConfig)
+    const redactor = makeRedactor()
     const meta = connectionMeta(server)
     const changes = filterByClient(
       commandBuffer.filter((c) => c.type === "state.values.change"),
       server
-    ).map((c) =>
-      redactor.redact({ date: c.date, clientId: c.clientId, ...c.payload }, c.clientId)
-    )
+    ).map((c) => {
+      const { date, clientId, payload } = redactor.redactCommand(c)
+      return {
+        date,
+        clientId,
+        ...(payload && typeof payload === "object" ? payload : { payload }),
+      }
+    })
     return json(uri, {
       _meta: meta,
       activeSubscriptions: (server as any).subscriptions || [],
@@ -227,7 +230,7 @@ export function registerResources(
     description: "AsyncStorage mutations captured from the app. Shows setItem, removeItem, mergeItem, multiSet, multiRemove, multiMerge, and clear operations with their keys and values.",
     mimeType: "application/json",
   }, async (uri) => {
-    const redactor = createRedactor(server, serverRedactionConfig)
+    const redactor = makeRedactor()
     const meta = connectionMeta(server)
     const mutations = filterByClient(
       commandBuffer.filter((c) => c.type === "asyncStorage.mutation"),
@@ -236,7 +239,7 @@ export function registerResources(
       date: c.date,
       clientId: c.clientId,
       action: c.payload?.action,
-      data: redactor.redactAsyncStorage(c.payload?.data, c.clientId),
+      data: redactor.redactAsyncStorage(c.payload?.data, c.clientId, c.connectionId),
     }))
     return json(uri, { _meta: meta, mutations },
       "AsyncStorage mutations are too large. Try clear_timeline to reset, then reproduce the specific interaction you want to inspect.")
