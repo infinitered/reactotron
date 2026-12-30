@@ -361,6 +361,39 @@ it("disables Copy Path while keeping Copy Value when isAddressable is false", ()
   expectCopy(screen.getByText("repo.release.0"), null, "h")
 })
 
+it("recovers a top-level sentinel key from pathSegments when wire repair decodes path to null", () => {
+  renderChanges(
+    [
+      {
+        path: null as unknown as string,
+        pathSegments: ["~~~ null ~~~"],
+        value: 1,
+      },
+    ],
+    ["~~~ null ~~~"]
+  )
+
+  expectCopy(screen.getByText("~~~ null ~~~"), "~~~ null ~~~", "1")
+})
+
+it("renders a legacy row with a non-string path without crashing and keeps Copy Value", () => {
+  renderChanges([{ path: null as unknown as string, value: 42 }], ["~~~ null ~~~"])
+
+  expectCopy(screen.getByText("42"), null, "42")
+})
+
+it("disables Copy Path for legacy string wildcard characters when the parent string is reported", () => {
+  renderChanges(
+    [
+      { path: "repo.label", value: "hi" },
+      { path: "repo.label.0", value: "h" },
+    ],
+    ["repo.*", "repo.label.*"]
+  )
+
+  expectCopy(screen.getByText("repo.label.0"), null, "h")
+})
+
 it("uses connection subscribedPaths from StandaloneContext to disable Copy Path on MCP wildcard literal-dot keys", () => {
   render(
     <TestSubscriptions

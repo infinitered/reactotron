@@ -126,3 +126,29 @@ test("excludes typed arrays from iterablePaths while preserving Set roots and ra
     iterablePaths: [["selected"], [""], ["~~~ null ~~~"]],
   })
 })
+
+test("marks toJSON-projected objects like Buffer in iterablePaths without re-reading getters", () => {
+  let getterCalls = 0
+  const changes = [
+    {
+      path: "payload",
+      value: {
+        bytes: Buffer.from([42]),
+        get computed() {
+          getterCalls++
+          return { ok: true }
+        },
+      },
+    },
+  ]
+  const result = JSON.parse(serialize({ type: "state.values.change", payload: { changes } }))
+  expect(result.payload.changes[0]).toEqual({
+    path: "payload",
+    value: {
+      bytes: { type: "Buffer", data: [42] },
+      computed: { ok: true },
+    },
+    iterablePaths: [["bytes"]],
+  })
+  expect(getterCalls).toBe(1)
+})

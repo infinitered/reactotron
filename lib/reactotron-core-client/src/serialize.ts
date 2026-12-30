@@ -103,6 +103,11 @@ function serialize(source: any, proxyHack = false) {
         return getFunctionName(value)
     }
 
+    const desc =
+      locations && this && typeof this === "object"
+        ? Object.getOwnPropertyDescriptor(this, _key)
+        : undefined
+    const projected = desc !== undefined && "value" in desc && desc.value !== value
     const iterable = value[Symbol.iterator] && !Array.isArray(value)
     if (locations && typeof value === "object") {
       if (this === changes) {
@@ -118,9 +123,9 @@ function serialize(source: any, proxyHack = false) {
         const parent = locations.get(this)
         if (parent && (_key === "value" || parent.path !== null)) {
           const path = parent.path === null ? [] : [...parent.path, _key]
-          if (iterable) {
-            // Typed arrays have real numeric indexes that pathObject can traverse.
-            if (!ArrayBuffer.isView(value)) {
+          if (projected || iterable) {
+            // Typed arrays (without toJSON projection) have real numeric indexes pathObject can traverse.
+            if (projected || !ArrayBuffer.isView(value)) {
               parent.iterablePaths.push(path)
               rawMetadata?.add(path)
             }

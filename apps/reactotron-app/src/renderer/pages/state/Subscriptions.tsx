@@ -187,39 +187,66 @@ function Subscriptions() {
           </EmptyState>
         ) : (
           subscriptionValues.map((subscription, index) => {
-            const { path } = subscription
+            const validSegments =
+              Array.isArray(subscription.pathSegments) &&
+              subscription.pathSegments.every((key) => typeof key === "string")
+                ? subscription.pathSegments
+                : null
+            const rawPath =
+              typeof subscription.path === "string"
+                ? subscription.path
+                : validSegments
+                ? validSegments.join(".")
+                : null
+            const path = rawPath ?? ""
+            const lastDot = path.lastIndexOf(".")
+            const parentPath = lastDot === -1 ? null : path.slice(0, lastDot)
+            const wildcardForParent = parentPath === null ? null : `${parentPath}.*`
             // Wildcard results flatten the matched child key into the reported path.
             const broadWildcard =
               !subscription.pathSegments &&
               wildcardPrefixes.find(
                 (prefix) => path.startsWith(prefix) && path.indexOf(".", prefix.length) !== -1
               )
-            const wildcardForParent = `${path.slice(0, path.lastIndexOf("."))}.*`
+            const parentIsString =
+              !subscription.pathSegments &&
+              parentPath !== null &&
+              wildcardForParent !== null &&
+              activeSubscriptions.includes(wildcardForParent) &&
+              !activeSubscriptions.includes(path) &&
+              changes.some(
+                (change) => change.path === parentPath && typeof change.value === "string"
+              )
             const ambiguousPrefix =
-              broadWildcard &&
-              (changes.some((change) => change !== subscription && change.path === path) ||
-                (!activeSubscriptions.includes(path) &&
-                  !(
-                    activeSubscriptions.includes(wildcardForParent) &&
-                    hasReportedChild(changes, broadWildcard, path)
-                  )))
+              (broadWildcard &&
+                (changes.some((change) => change !== subscription && change.path === path) ||
+                  (!activeSubscriptions.includes(path) &&
+                    !(
+                      wildcardForParent !== null &&
+                      activeSubscriptions.includes(wildcardForParent) &&
+                      hasReportedChild(changes, broadWildcard, path)
+                    )))) ||
+              parentIsString
             const hasInvalidSegment =
               Array.isArray(subscription.pathSegments) &&
               subscription.pathSegments.some((key) => typeof key !== "string" || key.includes("."))
             const prefix =
-              subscription.isAddressable === false || ambiguousPrefix || hasInvalidSegment
+              rawPath === null ||
+              subscription.isAddressable === false ||
+              ambiguousPrefix ||
+              hasInvalidSegment
                 ? null
                 : path
             const wrapped = typeof subscription.value === "object"
             const value = wrapped ? { value: subscription.value } : subscription.value
 
             return (
-              <SubscriptionContainer key={`subscription-${subscription.path}-${index}`}>
+              <SubscriptionContainer key={`subscription-${path}-${index}`}>
                 <SubscriptionPath
-                  aria-label={subscription.path === "" ? "Whole store" : undefined}
+                  aria-label={rawPath === "" ? "Whole store" : undefined}
                   {...copyMenuProps(subscriptionCopyPath(prefix), subscription.value)}
                 >
-                  {subscription.path}
+                  {path}
                 </SubscriptionPath>
                 <SubscriptionValue>
                   <ContentView
@@ -245,11 +272,13 @@ function Subscriptions() {
                   <MdDelete
                     size={24}
                     onClick={() => {
-                      const { path } = subscription
-                      if (!subscriptions.includes(path)) return
+                      if (rawPath === null || !subscriptions.includes(rawPath)) return
 
-                      setDismissed({ command: latestChange, paths: [...dismissedPaths, path] })
-                      removeSubscription(path)
+                      setDismissed({
+                        command: latestChange,
+                        paths: [...dismissedPaths, subscription.path],
+                      })
+                      removeSubscription(rawPath)
                     }}
                   />
                 </SubscriptionRemove>
