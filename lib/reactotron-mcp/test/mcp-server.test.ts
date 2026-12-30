@@ -1278,8 +1278,6 @@ describe("custom commands and whole-payload rules", () => {
       additionalRules: { sensitiveKeys: ["placeholder"] },
     })
     await register(first)
-    // The relay closes replaced sockets through an unbound `close`, which throws.
-    relay.wss.clients.forEach((socket) => (socket.close = socket.close.bind(socket)))
     const second = await connectMockApp(relayPort, "ArgsApp")
     try {
       expect((await listArgs(1))[0].placeholder).toBe("[REDACTED]")
