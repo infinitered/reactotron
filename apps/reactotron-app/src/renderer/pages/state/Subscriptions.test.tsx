@@ -87,15 +87,20 @@ function TestSubscriptions({
   )
 }
 
-function renderChange(path: string, value: unknown, subscriptions = [path]) {
+function renderChanges(
+  changes: Command<"state.values.change">["payload"]["changes"],
+  subscriptions: string[]
+) {
   return render(
     <TestSubscriptions
       initialSubscriptions={subscriptions}
-      receivedCommands={[
-        { type: CommandType.StateValuesChange, payload: { changes: [{ path, value }] } },
-      ]}
+      receivedCommands={[{ type: CommandType.StateValuesChange, payload: { changes } }]}
     />
   )
+}
+
+function renderChange(path: string, value: unknown, subscriptions = [path]) {
+  return renderChanges([{ path, value }], subscriptions)
 }
 
 it("removes an undefined subscription without waiting for another client update", () => {
@@ -311,4 +316,61 @@ it.each([
     x: 0,
     y: 0,
   })
+})
+
+function expectCopy(target: HTMLElement, path: string | null, value: string) {
+  fireEvent.contextMenu(target)
+  expect(ipcRenderer.send).toHaveBeenLastCalledWith("subscription-copy-menu", {
+    path,
+    value,
+    x: 0,
+    y: 0,
+  })
+}
+
+it("rejects a dotted wildcard key even when only MCP subscribed", () => {
+  renderChanges(
+    [{ path: "cache.example.com", pathSegments: ["cache", "example.com"], value: { status: 200 } }],
+    []
+  )
+  expectCopy(screen.getByText("cache.example.com"), null, JSON.stringify({ status: 200 }, null, 2))
+  expectCopy(screen.getByText("status:"), null, "200")
+})
+
+it("distinguishes a dotted key from both valid rows with the same label", () => {
+  const path = "repo.release.name"
+  const valid = { path, pathSegments: ["repo", "release", "name"], value: "Reactotron" }
+  renderChanges(
+    [
+      { path: "repo.release", pathSegments: ["repo", "release"], value: { name: "Reactotron" } },
+      { path, pathSegments: ["repo", "release.name"], value: "literal" },
+      valid,
+      { ...valid },
+    ],
+    ["repo.*", "repo.release.*", path]
+  )
+  const rows = screen.getAllByText(path)
+  expectCopy(rows[0], null, "literal")
+  expectCopy(rows[1], path, "Reactotron")
+  expectCopy(rows[2], path, "Reactotron")
+})
+
+it("allows copying a Set and real array indexes but excludes synthetic indexes", () => {
+  renderChanges(
+    [
+      {
+        path: "cart",
+        value: { selected: ["coffee"], items: ["tea"] },
+        iterablePaths: [["selected"]],
+      },
+    ],
+    ["cart"]
+  )
+  const selected = screen.getByText("selected:")
+  expectCopy(selected, "cart.selected", JSON.stringify(["coffee"], null, 2))
+  fireEvent.click(selected)
+  fireEvent.click(screen.getByText("items:"))
+  const indexes = screen.getAllByText("0:")
+  expectCopy(indexes[0], null, "coffee")
+  expectCopy(indexes[1], "cart.items.0", "tea")
 })

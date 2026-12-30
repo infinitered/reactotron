@@ -186,9 +186,11 @@ function Subscriptions() {
           subscriptionValues.map((subscription, index) => {
             const { path } = subscription
             // Wildcard results flatten the matched child key into the reported path.
-            const broadWildcard = wildcardPrefixes.find(
-              (prefix) => path.startsWith(prefix) && path.indexOf(".", prefix.length) !== -1
-            )
+            const broadWildcard =
+              !subscription.pathSegments &&
+              wildcardPrefixes.find(
+                (prefix) => path.startsWith(prefix) && path.indexOf(".", prefix.length) !== -1
+              )
             const wildcardForParent = `${path.slice(0, path.lastIndexOf("."))}.*`
             const ambiguousPrefix =
               broadWildcard &&
@@ -198,7 +200,10 @@ function Subscriptions() {
                     subscriptions.includes(wildcardForParent) &&
                     hasReportedChild(changes, broadWildcard, path)
                   )))
-            const prefix = ambiguousPrefix ? null : path
+            const prefix =
+              ambiguousPrefix || subscription.pathSegments?.some((key) => key.includes("."))
+                ? null
+                : path
             const wrapped = typeof subscription.value === "object"
             const value = wrapped ? { value: subscription.value } : subscription.value
 
@@ -215,7 +220,15 @@ function Subscriptions() {
                     value={value}
                     getNodeProps={(displaySegments, nodeValue) => {
                       const segments = wrapped ? displaySegments.slice(1) : displaySegments
-                      return copyMenuProps(subscriptionCopyPath(prefix, segments), nodeValue)
+                      const synthetic = subscription.iterablePaths?.some(
+                        (root) =>
+                          segments.length > root.length &&
+                          root.every((key, i) => segments[i] === key)
+                      )
+                      return copyMenuProps(
+                        synthetic ? null : subscriptionCopyPath(prefix, segments),
+                        nodeValue
+                      )
                     }}
                   />
                 </SubscriptionValue>

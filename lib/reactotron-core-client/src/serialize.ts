@@ -55,6 +55,10 @@ function getFunctionName(fn: any): string {
  */
 function serialize(source: any, proxyHack = false) {
   const stack = [] as any[]
+  const changes = source?.type === "state.values.change" ? source.payload?.changes : undefined
+  const locations = changes
+    ? new WeakMap<object, { path: string[] | null; iterablePaths: string[][] }>()
+    : undefined
 
   /**
    * Replace this object node with something potentially custom.
@@ -95,11 +99,29 @@ function serialize(source: any, proxyHack = false) {
         return getFunctionName(value)
     }
 
+    const iterable = value[Symbol.iterator] && !Array.isArray(value)
+    if (locations && typeof value === "object") {
+      if (this === changes) {
+        // JSON visits the appended field after value, so we can collect paths in
+        // the same pass without mutating the original change or rereading getters.
+        const iterablePaths: string[][] = []
+        const change = { ...value, iterablePaths }
+        locations.set(change, { path: null, iterablePaths })
+        value = change
+      } else {
+        const parent = locations.get(this)
+        if (parent && (_key === "value" || parent.path !== null)) {
+          const path = parent.path === null ? [] : [...parent.path, _key]
+          if (iterable) parent.iterablePaths.push(path)
+          else locations.set(value, { path, iterablePaths: parent.iterablePaths })
+        }
+      }
+    }
     // Tough things to crack
     // If we have an iterator but are not an array (because arrays are easily seralizeable already)...
-    if (value[Symbol.iterator] && !Array.isArray(value)) {
+    if (iterable) {
       // Convert to an array!
-      return [...value]
+      return Array.from(value)
     }
 
     if (stack.length > 0) {
