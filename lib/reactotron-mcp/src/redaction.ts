@@ -163,47 +163,66 @@ export function createRedactor(
       const parsed = parsedFor(cmd.clientId)
       if (!parsed) return cmd
 
+      const redactedCmd = redactWithParsed(cmd, parsed) as Command
       const payload = cmd.payload as Record<string, unknown> | null | undefined
-      if (payload && typeof payload === "object") {
-        if (cmd.type === "asyncStorage.mutation") {
-          const redactedPayload = redactWithParsed(payload, parsed) as Record<string, unknown>
-          if ("data" in payload) {
-            redactedPayload.data = redactWithParsed(
-              redactAsyncStorageWithParsed(payload.data, parsed),
-              parsed
-            )
-          }
-          return { ...cmd, payload: redactedPayload } as Command
-        }
-
-        if (cmd.type === "state.values.response") {
-          const statePath = normalizeStatePath(payload.path)
-          const redactedPayload = redactWithParsed(payload, parsed) as Record<string, unknown>
-          if ("value" in payload) {
-            redactedPayload.value = redactWithParsed(payload.value, parsed, statePath)
-          }
-          return { ...cmd, payload: redactedPayload } as Command
-        }
-
-        if (cmd.type === "state.values.change" && Array.isArray(payload.changes)) {
-          const redactedPayload = redactWithParsed(payload, parsed) as Record<string, unknown>
-          redactedPayload.changes = payload.changes.map((entry: unknown) => {
-            if (entry && typeof entry === "object" && !Array.isArray(entry)) {
-              const change = entry as Record<string, unknown>
-              const changePath = normalizeStatePath(change.path)
-              const redactedChange = redactWithParsed(change, parsed) as Record<string, unknown>
-              if ("value" in change) {
-                redactedChange.value = redactWithParsed(change.value, parsed, changePath)
-              }
-              return redactedChange
-            }
-            return redactWithParsed(entry, parsed)
-          })
-          return { ...cmd, payload: redactedPayload } as Command
-        }
+      if (
+        !payload ||
+        typeof payload !== "object" ||
+        !redactedCmd.payload ||
+        typeof redactedCmd.payload !== "object"
+      ) {
+        return redactedCmd
       }
 
-      return { ...cmd, payload: redactWithParsed(cmd.payload, parsed) } as Command
+      const redactedPayload = redactedCmd.payload as Record<string, unknown>
+
+      if (cmd.type === "asyncStorage.mutation") {
+        if ("data" in payload && redactedPayload.data !== REDACTED) {
+          redactedPayload.data = redactWithParsed(
+            redactAsyncStorageWithParsed(payload.data, parsed),
+            parsed
+          )
+        }
+        return redactedCmd
+      }
+
+      if (cmd.type === "state.values.response") {
+        if ("value" in payload && redactedPayload.value !== REDACTED) {
+          const statePath = normalizeStatePath(payload.path)
+          redactedPayload.value = redactWithParsed(payload.value, parsed, statePath)
+        }
+        return redactedCmd
+      }
+
+      if (
+        cmd.type === "state.values.change" &&
+        Array.isArray(payload.changes) &&
+        Array.isArray(redactedPayload.changes)
+      ) {
+        redactedPayload.changes = payload.changes.map((entry: unknown, i: number) => {
+          const redactedEntry = (redactedPayload.changes as unknown[])[i]
+          if (
+            entry &&
+            typeof entry === "object" &&
+            !Array.isArray(entry) &&
+            redactedEntry &&
+            typeof redactedEntry === "object" &&
+            !Array.isArray(redactedEntry)
+          ) {
+            const change = entry as Record<string, unknown>
+            const redactedChange = redactedEntry as Record<string, unknown>
+            if ("value" in change && redactedChange.value !== REDACTED) {
+              const changePath = normalizeStatePath(change.path)
+              redactedChange.value = redactWithParsed(change.value, parsed, changePath)
+            }
+            return redactedChange
+          }
+          return redactedEntry
+        })
+        return redactedCmd
+      }
+
+      return redactedCmd
     },
   }
 

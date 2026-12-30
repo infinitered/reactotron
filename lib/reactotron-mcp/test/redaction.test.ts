@@ -861,3 +861,61 @@ describe("redact() — shared references and circular arrays", () => {
     expect(result[1]).toEqual([REDACTED])
   })
 })
+
+describe("redactCommand() — preserves configured sensitive-key masks", () => {
+  function mockServer(connections: Array<{ clientId: string; mcpRedaction?: McpRedactionConfig }> = []) {
+    return { connections } as any
+  }
+
+  test("preserves sensitive-key mask on top-level payload", () => {
+    const config: McpRedactionServerConfig = {
+      ...DEFAULT_SERVER_CONFIG,
+      defaults: { ...DEFAULT_SERVER_CONFIG.defaults, sensitiveKeys: ["payload"] },
+    }
+    const redactor = createRedactor(mockServer(), config)
+    const cmd = {
+      type: "log",
+      payload: { level: "debug", message: "should be hidden" },
+    } as any
+
+    const result = redactor.redactCommand(cmd) as any
+    expect(result.payload).toBe(REDACTED)
+  })
+
+  test("does not overwrite sensitive-key masks on data, value, or changes", () => {
+    const config: McpRedactionServerConfig = {
+      ...DEFAULT_SERVER_CONFIG,
+      defaults: {
+        ...DEFAULT_SERVER_CONFIG.defaults,
+        sensitiveKeys: ["data", "value", "changes"],
+      },
+    }
+    const redactor = createRedactor(mockServer(), config)
+
+    const storageCmd = {
+      type: "asyncStorage.mutation",
+      payload: { action: "setItem", data: { key: "k", value: "v" } },
+    } as any
+    expect((redactor.redactCommand(storageCmd).payload as any).data).toBe(REDACTED)
+
+    const stateRespCmd = {
+      type: "state.values.response",
+      payload: { path: "user", value: { name: "Alice" } },
+    } as any
+    expect((redactor.redactCommand(stateRespCmd).payload as any).value).toBe(REDACTED)
+
+    const stateChangeCmd = {
+      type: "state.values.change",
+      payload: { changes: [{ path: "user", value: { name: "Alice" } }] },
+    } as any
+    expect((redactor.redactCommand(stateChangeCmd).payload as any).changes).toBe(REDACTED)
+
+    const valueOnlyConfig: McpRedactionServerConfig = {
+      ...DEFAULT_SERVER_CONFIG,
+      defaults: { ...DEFAULT_SERVER_CONFIG.defaults, sensitiveKeys: ["value"] },
+    }
+    const valueOnlyRedactor = createRedactor(mockServer(), valueOnlyConfig)
+    const changeRes = valueOnlyRedactor.redactCommand(stateChangeCmd).payload as any
+    expect(changeRes.changes[0].value).toBe(REDACTED)
+  })
+})
