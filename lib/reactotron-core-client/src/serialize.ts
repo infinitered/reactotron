@@ -59,6 +59,7 @@ function serialize(source: any, proxyHack = false) {
   const locations = changes
     ? new WeakMap<object, { path: string[] | null; iterablePaths: string[][] }>()
     : undefined
+  const rawMetadata = changes ? new WeakSet<object>() : undefined
 
   /**
    * Replace this object node with something potentially custom.
@@ -67,6 +68,9 @@ function serialize(source: any, proxyHack = false) {
    * @param {*} value - The value to replace.
    */
   return JSON.stringify(source, function (this: any, _key: string, value: any) {
+    // Preserve property-name metadata verbatim (e.g. "" keys) instead of encoding sentinels.
+    if (rawMetadata?.has(this)) return value
+
     // slam dunks
     if (value === true) return true
 
@@ -106,14 +110,23 @@ function serialize(source: any, proxyHack = false) {
         // the same pass without mutating the original change or rereading getters.
         const iterablePaths: string[][] = []
         const change = { ...value, iterablePaths }
+        rawMetadata?.add(iterablePaths)
+        if (Array.isArray(change.pathSegments)) rawMetadata?.add(change.pathSegments)
         locations.set(change, { path: null, iterablePaths })
         value = change
       } else {
         const parent = locations.get(this)
         if (parent && (_key === "value" || parent.path !== null)) {
           const path = parent.path === null ? [] : [...parent.path, _key]
-          if (iterable) parent.iterablePaths.push(path)
-          else locations.set(value, { path, iterablePaths: parent.iterablePaths })
+          if (iterable) {
+            // Typed arrays have real numeric indexes that pathObject can traverse.
+            if (!ArrayBuffer.isView(value)) {
+              parent.iterablePaths.push(path)
+              rawMetadata?.add(path)
+            }
+          } else {
+            locations.set(value, { path, iterablePaths: parent.iterablePaths })
+          }
         }
       }
     }

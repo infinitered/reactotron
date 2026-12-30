@@ -195,18 +195,19 @@ function Subscriptions() {
                 (prefix) => path.startsWith(prefix) && path.indexOf(".", prefix.length) !== -1
               )
             const wildcardForParent = `${path.slice(0, path.lastIndexOf("."))}.*`
-            const unambiguousRows =
-              Number(activeSubscriptions.includes(path)) +
-              Number(
-                activeSubscriptions.includes(wildcardForParent) &&
-                  Boolean(broadWildcard && hasReportedChild(changes, broadWildcard, path))
-              )
             const ambiguousPrefix =
-              Boolean(broadWildcard) &&
-              (unambiguousRows === 0 ||
-                changes.filter((change) => change.path === path).length > unambiguousRows)
+              broadWildcard &&
+              (changes.some((change) => change !== subscription && change.path === path) ||
+                (!activeSubscriptions.includes(path) &&
+                  !(
+                    activeSubscriptions.includes(wildcardForParent) &&
+                    hasReportedChild(changes, broadWildcard, path)
+                  )))
+            const hasInvalidSegment =
+              Array.isArray(subscription.pathSegments) &&
+              subscription.pathSegments.some((key) => typeof key !== "string" || key.includes("."))
             const prefix =
-              ambiguousPrefix || subscription.pathSegments?.some((key) => key.includes("."))
+              subscription.isAddressable === false || ambiguousPrefix || hasInvalidSegment
                 ? null
                 : path
             const wrapped = typeof subscription.value === "object"
@@ -225,11 +226,14 @@ function Subscriptions() {
                     value={value}
                     getNodeProps={(displaySegments, nodeValue) => {
                       const segments = wrapped ? displaySegments.slice(1) : displaySegments
-                      const synthetic = subscription.iterablePaths?.some(
-                        (root) =>
-                          segments.length > root.length &&
-                          root.every((key, i) => segments[i] === key)
-                      )
+                      const synthetic =
+                        Array.isArray(subscription.iterablePaths) &&
+                        subscription.iterablePaths.some(
+                          (root) =>
+                            Array.isArray(root) &&
+                            segments.length > root.length &&
+                            root.every((key, i) => typeof key === "string" && segments[i] === key)
+                        )
                       return copyMenuProps(
                         synthetic ? null : subscriptionCopyPath(prefix, segments),
                         nodeValue

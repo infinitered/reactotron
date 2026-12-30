@@ -99,3 +99,30 @@ test("tracks iterable roots separately for overlapping state subscriptions", () 
   ])
   expect(changes[0]).not.toHaveProperty("iterablePaths")
 })
+
+test("excludes typed arrays from iterablePaths while preserving Set roots and raw metadata keys", () => {
+  const changes = [
+    {
+      path: "state",
+      pathSegments: ["state", "", "~~~ null ~~~"],
+      value: {
+        bytes: new Uint8Array([42]),
+        selected: new Set(["coffee"]),
+        "": new Set(["empty"]),
+        "~~~ null ~~~": new Set(["sentinel"]),
+      },
+    },
+  ]
+  const result = JSON.parse(serialize({ type: "state.values.change", payload: { changes } }))
+  expect(result.payload.changes[0]).toEqual({
+    path: "state",
+    pathSegments: ["state", "", "~~~ null ~~~"],
+    value: {
+      bytes: [42],
+      selected: ["coffee"],
+      "": ["empty"],
+      "~~~ null ~~~": ["sentinel"],
+    },
+    iterablePaths: [["selected"], [""], ["~~~ null ~~~"]],
+  })
+})

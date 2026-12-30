@@ -22,6 +22,32 @@ describe("createSubscriptionHandler", () => {
       ])
     })
 
+    it("marks non-object wildcard expansions such as strings as not addressable", () => {
+      const stateValuesChange = jest.fn()
+      const handler = createSubscriptionHandler(
+        { reduxStore: { getState: () => ({ repo: { release: "hi" } }) }, stateValuesChange },
+        jest.fn()
+      )
+      handler.setSubscriptions(["repo.*", "repo.release.*"])
+      handler.sendSubscriptions()
+
+      expect(stateValuesChange).toHaveBeenCalledWith([
+        { path: "repo.release", pathSegments: ["repo", "release"], value: "hi" },
+        {
+          path: "repo.release.0",
+          pathSegments: ["repo", "release", "0"],
+          value: "h",
+          isAddressable: false,
+        },
+        {
+          path: "repo.release.1",
+          pathSegments: ["repo", "release", "1"],
+          value: "i",
+          isAddressable: false,
+        },
+      ])
+    })
+
     it("should return an empty array if there are no subscriptions", () => {
       const mockReactotron = {
         reduxStore: {
@@ -257,14 +283,14 @@ describe("createSubscriptionHandler", () => {
       handler.sendSubscriptionsIfNeeded()
 
       expect(mockReactotron.stateValuesChange).toHaveBeenLastCalledWith([
-        { path: "session.user.name", value: "Ada" },
+        { path: "session.user.name", pathSegments: ["session", "user", "name"], value: "Ada" },
       ])
 
       mockReactotron.reduxStore.getState.mockReturnValue({ session: { user: null } })
       handler.sendSubscriptionsIfNeeded()
 
       expect(mockReactotron.stateValuesChange).toHaveBeenLastCalledWith([
-        { path: "session.user.name", value: undefined },
+        { path: "session.user.name", pathSegments: ["session", "user", "name"], value: undefined },
       ])
     })
   })

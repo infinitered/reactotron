@@ -33,3 +33,38 @@ test("restores the NaN token", () => {
 
   expect(payload.value).toBeNaN()
 })
+
+test("preserves reserved sentinel names in state.values.change pathSegments and iterablePaths", () => {
+  const message = {
+    type: "state.values.change",
+    payload: {
+      changes: [
+        {
+          path: "cache.~~~ null ~~~",
+          pathSegments: ["cache", "~~~ null ~~~", "~~~ zero ~~~", ""],
+          iterablePaths: [["~~~ null ~~~"], [""]],
+          value: {
+            "~~~ null ~~~": "~~~ null ~~~",
+            count: "~~~ zero ~~~",
+            empty: "~~~ empty string ~~~",
+          },
+        },
+      ],
+    },
+  }
+
+  repairSerialization(message)
+
+  expect(message.payload.changes[0].pathSegments).toEqual([
+    "cache",
+    "~~~ null ~~~",
+    "~~~ zero ~~~",
+    "",
+  ])
+  expect(message.payload.changes[0].iterablePaths).toEqual([["~~~ null ~~~"], [""]])
+  expect(message.payload.changes[0].value).toEqual({
+    "~~~ null ~~~": null,
+    count: 0,
+    empty: "",
+  })
+})

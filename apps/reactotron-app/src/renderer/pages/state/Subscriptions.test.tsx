@@ -307,18 +307,18 @@ it.each([
   })
 })
 
-it("keeps Copy Path enabled on duplicate rows when all rows are accounted for by unambiguous subscriptions", () => {
+it("keeps duplicate legacy rows ambiguous when pathSegments is absent (including Set + literal-dot key)", () => {
   render(
     <TestSubscriptions
-      initialSubscriptions={["repo.*", "repo.release.*", "repo.release.name"]}
+      initialSubscriptions={["repo.*", "repo.release.*", "repo.release.0"]}
       receivedCommands={[
         {
           type: CommandType.StateValuesChange,
           payload: {
             changes: [
-              { path: "repo.release", value: { name: "Reactotron" } },
-              { path: "repo.release.name", value: "Reactotron" },
-              { path: "repo.release.name", value: "Reactotron" },
+              { path: "repo.release", value: ["value"] },
+              { path: "repo.release.0", value: "literal" },
+              { path: "repo.release.0", value: undefined },
             ],
           },
         },
@@ -326,58 +326,39 @@ it("keeps Copy Path enabled on duplicate rows when all rows are accounted for by
     />
   )
 
-  const rows = screen.getAllByText("repo.release.name")
+  const rows = screen.getAllByText("repo.release.0")
   expect(rows).toHaveLength(2)
-
-  rows.forEach((row) => {
-    fireEvent.contextMenu(row)
-    expect(ipcRenderer.send).toHaveBeenLastCalledWith("subscription-copy-menu", {
-      path: "repo.release.name",
-      value: "Reactotron",
-      x: 0,
-      y: 0,
-    })
-  })
+  expectCopy(rows[0], null, "literal")
+  expectCopy(rows[1], null, "undefined")
 })
 
-it("disables Copy Path when a literal-dot collision adds an extra row alongside valid duplicate rows", () => {
-  render(
-    <TestSubscriptions
-      initialSubscriptions={["repo.*", "repo.release.*", "repo.release.name"]}
-      receivedCommands={[
-        {
-          type: CommandType.StateValuesChange,
-          payload: {
-            changes: [
-              { path: "repo.release", value: { name: "Reactotron" } },
-              { path: "repo.release.name", value: "Collision" },
-              { path: "repo.release.name", value: "Reactotron" },
-              { path: "repo.release.name", value: "Reactotron" },
-            ],
-          },
-        },
-      ]}
-    />
+it("handles malformed non-string pathSegments without crashing and disables Copy Path", () => {
+  renderChanges(
+    [
+      {
+        path: "cache.~~~ null ~~~",
+        pathSegments: ["cache", null as unknown as string],
+        value: 1,
+      },
+    ],
+    ["cache.*"]
   )
+  expectCopy(screen.getByText("cache.~~~ null ~~~"), null, "1")
+})
 
-  const rows = screen.getAllByText("repo.release.name")
-  expect(rows).toHaveLength(3)
-
-  fireEvent.contextMenu(rows[0])
-  expect(ipcRenderer.send).toHaveBeenLastCalledWith("subscription-copy-menu", {
-    path: null,
-    value: "Collision",
-    x: 0,
-    y: 0,
-  })
-
-  fireEvent.contextMenu(rows[1])
-  expect(ipcRenderer.send).toHaveBeenLastCalledWith("subscription-copy-menu", {
-    path: null,
-    value: "Reactotron",
-    x: 0,
-    y: 0,
-  })
+it("disables Copy Path while keeping Copy Value when isAddressable is false", () => {
+  renderChanges(
+    [
+      {
+        path: "repo.release.0",
+        pathSegments: ["repo", "release", "0"],
+        value: "h",
+        isAddressable: false,
+      },
+    ],
+    ["repo.*", "repo.release.*"]
+  )
+  expectCopy(screen.getByText("repo.release.0"), null, "h")
 })
 
 it("uses connection subscribedPaths from StandaloneContext to disable Copy Path on MCP wildcard literal-dot keys", () => {

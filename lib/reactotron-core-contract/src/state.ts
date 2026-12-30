@@ -55,6 +55,8 @@ export interface StateValuesChangePayload {
     pathSegments?: string[]
     /** Relative paths to iterables whose displayed indexes are synthetic. */
     iterablePaths?: string[][]
+    /** False when a wildcard enumerated keys that pathObject cannot address directly. */
+    isAddressable?: boolean
   }[]
 }
 
