@@ -944,4 +944,14 @@ describe("redactCommand() — preserves configured sensitive-key masks", () => {
     expect(result.payload.message.hiddenField).toBe(REDACTED)
     expect(result.payload.message.visible).toBe("ok")
   })
+
+  test("does not throw on malformed state.values.change payload with __proto__.changes", () => {
+    const redactor = createRedactor(mockServer(), DEFAULT_SERVER_CONFIG)
+    const cmd = {
+      type: "state.values.change",
+      payload: JSON.parse('{"__proto__":{"changes":[{"path":"user","value":"x"}]}}'),
+    } as any
+
+    expect(() => redactor.redactCommand(cmd)).not.toThrow()
+  })
 })

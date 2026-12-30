@@ -192,7 +192,11 @@ export function createRedactor(
           }
         } else if (cmd.type === "state.values.response") {
           reanchorStateValue(payload, redactedPayload, parsed)
-        } else if (cmd.type === "state.values.change" && Array.isArray(redactedPayload.changes)) {
+        } else if (
+          cmd.type === "state.values.change" &&
+          Array.isArray(payload.changes) &&
+          Array.isArray(redactedPayload.changes)
+        ) {
           redactedPayload.changes.forEach((entry: unknown, i: number) =>
             reanchorStateValue(payload.changes[i], entry, parsed)
           )
