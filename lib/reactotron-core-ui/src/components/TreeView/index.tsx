@@ -1,5 +1,5 @@
 import React from "react"
-import { JSONTree } from "react-json-tree"
+import { JSONTree, type KeyPath, type StylingValue } from "react-json-tree"
 import styled from "styled-components"
 
 import useColorScheme from "../../hooks/useColorScheme"
@@ -25,22 +25,42 @@ const ButtonCopy = styled.button`
   }
 `
 
+export type GetNodeProps = (
+  segments: string[],
+  value: unknown
+) => Pick<React.HTMLAttributes<HTMLElement>, "tabIndex" | "onContextMenu" | "onKeyDown">
+
 interface Props {
   // value: object
   value: any
   level?: number
   copyToClipboard?: (text: string) => void
+  getNodeProps?: GetNodeProps
 }
 
-export default function TreeView({ value, level = 1, copyToClipboard }: Props) {
+export default function TreeView({ value, level = 1, copyToClipboard, getNodeProps }: Props) {
   const colorScheme = useColorScheme()
+  const theme = getTreeTheme(themes[colorScheme])
+
+  // react-json-tree passes leaf-first keys and spreads these props onto each row.
+  function getRowProps(keyPath: KeyPath) {
+    const segments = Array.from(keyPath, String).reverse()
+    const nodeValue = segments.reduce((node, key) => node[key], value)
+    return getNodeProps?.(segments, nodeValue)
+  }
+
+  const branch: StylingValue = (styling, keyPath: KeyPath) => ({
+    ...styling,
+    ...getRowProps(keyPath),
+  })
+  const leaf: StylingValue = (styling, _nodeType, keyPath: KeyPath) => branch(styling, keyPath)
 
   return (
     <JSONTree
       data={value}
       hideRoot
       shouldExpandNodeInitially={(keyName, data, minLevel) => minLevel <= level}
-      theme={getTreeTheme(themes[colorScheme])}
+      theme={getNodeProps ? { ...theme, nestedNode: branch, value: leaf } : theme}
       getItemString={(type, data, itemType, itemString) => {
         if (type === "Object") {
           const handleCopy = copyToClipboard

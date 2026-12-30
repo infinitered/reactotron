@@ -30,17 +30,26 @@ replacements["~~~ -infinity ~~~"] = -Infinity
  */
 export default function repairSerialization(payload: any) {
   // we only want objects
-  if (typeof payload !== "object") {
+  if (typeof payload !== "object" || payload === null) {
     return payload
   }
 
+  const stateChanges =
+    payload.type === "state.values.change" && Array.isArray(payload.payload?.changes)
+      ? new Set<object>(payload.payload.changes)
+      : undefined
+
   // the recursive iterator
   function walker(obj: any) {
+    if (!obj) return
     let k
     // NOTE: Object.prototype.hasOwnProperty IS defined however the bind to the object throws the def off.
     const has = Object.prototype.hasOwnProperty.bind(obj) as (key: string) => boolean
     for (k in obj) {
       if (has(k)) {
+        if (stateChanges?.has(obj) && (k === "pathSegments" || k === "iterablePaths")) {
+          continue
+        }
         switch (typeof obj[k]) {
           // should we recurse thru sub-objects and arrays?
           case "object":

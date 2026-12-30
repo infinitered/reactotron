@@ -334,4 +334,64 @@ describe("contexts/Standalone/useStandalone", () => {
       expect(mockListener).toHaveBeenCalledWith({ clientId: "1234", payload: true })
     })
   })
+
+  describe("Subscription Tracking", () => {
+    it("should update subscribedPaths only on the targeted connection when clientId is provided", () => {
+      const { result } = renderHook(() => useStandalone())
+
+      act(() => {
+        result.current.connectionEstablished({ clientId: "c1", id: 0, platform: "ios" })
+        result.current.connectionEstablished({ clientId: "c2", id: 1, platform: "android" })
+      })
+
+      act(() => {
+        result.current.subscriptionsSent(["repo.*"], "c1")
+      })
+
+      expect(result.current.connections[0].subscribedPaths).toEqual(["repo.*"])
+      expect(result.current.connections[1].subscribedPaths).toBeUndefined()
+    })
+
+    it("should update connected clients and newly added connections on broadcast", () => {
+      const { result } = renderHook(() => useStandalone())
+
+      act(() => {
+        result.current.connectionEstablished({ clientId: "c1", id: 0, platform: "ios" })
+        result.current.connectionEstablished({ clientId: "c2", id: 1, platform: "android" })
+        result.current.connectionDisconnected({ clientId: "c2", id: 1, platform: "android" })
+      })
+
+      act(() => {
+        result.current.subscriptionsSent(["cache.*"])
+      })
+
+      expect(result.current.connections[0].subscribedPaths).toEqual(["cache.*"])
+      expect(result.current.connections[1].subscribedPaths).toBeUndefined()
+
+      act(() => {
+        result.current.connectionEstablished({ clientId: "c3", id: 2, platform: "ios" })
+      })
+
+      expect(result.current.connections[2].subscribedPaths).toEqual(["cache.*"])
+    })
+
+    it("should clone paths so the caller array remains unfrozen and mutable", () => {
+      const { result } = renderHook(() => useStandalone())
+      const serverSubscriptions = ["cache.*"]
+
+      act(() => {
+        result.current.connectionEstablished({ clientId: "c1", id: 0, platform: "ios" })
+      })
+
+      act(() => {
+        result.current.subscriptionsSent(serverSubscriptions)
+        result.current.subscriptionsSent(serverSubscriptions, "c1")
+      })
+
+      expect(Object.isFrozen(serverSubscriptions)).toBe(false)
+      expect(() => serverSubscriptions.push("user.*")).not.toThrow()
+      expect(serverSubscriptions).toEqual(["cache.*", "user.*"])
+      expect(result.current.connections[0].subscribedPaths).toEqual(["cache.*"])
+    })
+  })
 })

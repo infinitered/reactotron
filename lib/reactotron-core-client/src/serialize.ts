@@ -55,6 +55,11 @@ function getFunctionName(fn: any): string {
  */
 function serialize(source: any, proxyHack = false) {
   const stack = [] as any[]
+  const changes = source?.type === "state.values.change" ? source.payload?.changes : undefined
+  const locations = changes
+    ? new WeakMap<object, { path: string[] | null; iterablePaths: string[][] }>()
+    : undefined
+  const rawMetadata = changes ? new WeakSet<object>() : undefined
 
   /**
    * Replace this object node with something potentially custom.
@@ -63,6 +68,9 @@ function serialize(source: any, proxyHack = false) {
    * @param {*} value - The value to replace.
    */
   return JSON.stringify(source, function (this: any, _key: string, value: any) {
+    // Preserve property-name metadata verbatim (e.g. "" keys) instead of encoding sentinels.
+    if (rawMetadata?.has(this)) return value
+
     // slam dunks
     if (value === true) return true
 
@@ -95,11 +103,43 @@ function serialize(source: any, proxyHack = false) {
         return getFunctionName(value)
     }
 
+    const desc =
+      locations && this && typeof this === "object"
+        ? Object.getOwnPropertyDescriptor(this, _key)
+        : undefined
+    const projected = desc !== undefined && "value" in desc && desc.value !== value
+    const iterable = value[Symbol.iterator] && !Array.isArray(value)
+    if (locations && typeof value === "object") {
+      if (this === changes) {
+        // JSON visits the appended field after value, so we can collect paths in
+        // the same pass without mutating the original change or rereading getters.
+        const iterablePaths: string[][] = []
+        const change = { ...value, iterablePaths }
+        rawMetadata?.add(iterablePaths)
+        if (Array.isArray(change.pathSegments)) rawMetadata?.add(change.pathSegments)
+        locations.set(change, { path: null, iterablePaths })
+        value = change
+      } else {
+        const parent = locations.get(this)
+        if (parent && (_key === "value" || parent.path !== null)) {
+          const path = parent.path === null ? [] : [...parent.path, _key]
+          if (projected || iterable) {
+            // Typed arrays (without toJSON projection) have real numeric indexes pathObject can traverse.
+            if (projected || !ArrayBuffer.isView(value)) {
+              parent.iterablePaths.push(path)
+              rawMetadata?.add(path)
+            }
+          } else {
+            locations.set(value, { path, iterablePaths: parent.iterablePaths })
+          }
+        }
+      }
+    }
     // Tough things to crack
     // If we have an iterator but are not an array (because arrays are easily seralizeable already)...
-    if (value[Symbol.iterator] && !Array.isArray(value)) {
+    if (iterable) {
       // Convert to an array!
-      return [...value]
+      return Array.from(value)
     }
 
     if (stack.length > 0) {

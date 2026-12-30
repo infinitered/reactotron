@@ -2,7 +2,7 @@ import React from "react"
 import styled from "styled-components"
 import makeTable, { RowContainer, KeyContainer, ValueContainer } from "../../utils/makeTable"
 import isShallow from "../../utils/isShallow"
-import TreeView from "../TreeView"
+import TreeView, { type GetNodeProps } from "../TreeView"
 
 const NullContainer = styled.div`
   color: ${(props) => props.theme.tag};
@@ -22,11 +22,13 @@ interface Props {
   value: any
   treeLevel?: number
   copyToClipboard?: (text: string) => void
+  getNodeProps?: GetNodeProps
 }
 
-export default function ContentView({ value, treeLevel, copyToClipboard }: Props) {
-  if (value === null) return <NullContainer>null</NullContainer>
-  if (value === undefined) return <UndefinedContainer>undefined</UndefinedContainer>
+export default function ContentView({ value, treeLevel, copyToClipboard, getNodeProps }: Props) {
+  const rootProps = getNodeProps?.([], value)
+  if (value === null) return <NullContainer {...rootProps}>null</NullContainer>
+  if (value === undefined) return <UndefinedContainer {...rootProps}>undefined</UndefinedContainer>
 
   let checkValue
   try {
@@ -37,7 +39,7 @@ export default function ContentView({ value, treeLevel, copyToClipboard }: Props
 
   if (typeof checkValue === "string") {
     return (
-      <StringContainer>
+      <StringContainer {...rootProps}>
         {value
           .trim()
           .split("\\n")
@@ -51,15 +53,22 @@ export default function ContentView({ value, treeLevel, copyToClipboard }: Props
     )
   }
 
-  if (typeof checkValue === "object") {
-    return isShallow(checkValue) ? (
-      makeTable(checkValue)
+  if (checkValue !== null && typeof checkValue === "object") {
+    const childNodeProps = typeof value === "string" ? undefined : getNodeProps
+    const content = isShallow(checkValue) ? (
+      makeTable(checkValue, childNodeProps)
     ) : (
-      <TreeView value={checkValue} level={treeLevel} copyToClipboard={copyToClipboard} />
+      <TreeView
+        value={checkValue}
+        level={treeLevel}
+        copyToClipboard={copyToClipboard}
+        getNodeProps={childNodeProps}
+      />
     )
+    return getNodeProps && !childNodeProps ? <div {...rootProps}>{content}</div> : content
   }
 
-  return <StringContainer>{String(checkValue)}</StringContainer>
+  return <StringContainer {...rootProps}>{String(checkValue)}</StringContainer>
 }
 
 export const makeTableWithContentView = (obj: unknown) => {

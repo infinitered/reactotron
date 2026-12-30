@@ -77,3 +77,78 @@ test("medium sized funk", () => {
   expect(actual.anonymous).toBe("~~~ anonymous function ~~~")
   expect(actual.bigInt).toBe("1212")
 })
+
+test("tracks iterable roots separately for overlapping state subscriptions", () => {
+  const selected = new Set(["coffee"])
+  const cart = { selected, items: ["tea"] }
+  const changes = [
+    { path: "cart", value: cart },
+    { path: "cart", value: cart },
+    { path: "cart.selected", value: selected },
+  ]
+  const result = JSON.parse(serialize({ type: "state.values.change", payload: { changes } }))
+  const row = {
+    path: "cart",
+    value: { selected: ["coffee"], items: ["tea"] },
+    iterablePaths: [["selected"]],
+  }
+  expect(result.payload.changes).toEqual([
+    row,
+    row,
+    { path: "cart.selected", value: ["coffee"], iterablePaths: [[]] },
+  ])
+  expect(changes[0]).not.toHaveProperty("iterablePaths")
+})
+
+test("excludes typed arrays from iterablePaths while preserving Set roots and raw metadata keys", () => {
+  const changes = [
+    {
+      path: "state",
+      pathSegments: ["state", "", "~~~ null ~~~"],
+      value: {
+        bytes: new Uint8Array([42]),
+        selected: new Set(["coffee"]),
+        "": new Set(["empty"]),
+        "~~~ null ~~~": new Set(["sentinel"]),
+      },
+    },
+  ]
+  const result = JSON.parse(serialize({ type: "state.values.change", payload: { changes } }))
+  expect(result.payload.changes[0]).toEqual({
+    path: "state",
+    pathSegments: ["state", "", "~~~ null ~~~"],
+    value: {
+      bytes: [42],
+      selected: ["coffee"],
+      "": ["empty"],
+      "~~~ null ~~~": ["sentinel"],
+    },
+    iterablePaths: [["selected"], [""], ["~~~ null ~~~"]],
+  })
+})
+
+test("marks toJSON-projected objects like Buffer in iterablePaths without re-reading getters", () => {
+  let getterCalls = 0
+  const changes = [
+    {
+      path: "payload",
+      value: {
+        bytes: Buffer.from([42]),
+        get computed() {
+          getterCalls++
+          return { ok: true }
+        },
+      },
+    },
+  ]
+  const result = JSON.parse(serialize({ type: "state.values.change", payload: { changes } }))
+  expect(result.payload.changes[0]).toEqual({
+    path: "payload",
+    value: {
+      bytes: { type: "Buffer", data: [42] },
+      computed: { ok: true },
+    },
+    iterablePaths: [["bytes"]],
+  })
+  expect(getterCalls).toBe(1)
+})

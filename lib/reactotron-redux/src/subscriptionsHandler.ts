@@ -37,14 +37,21 @@ export default function createSubscriptionHandler(
       const values = pathObject(cleanedPath, state)
 
       if (starredPath && cleanedPath && values) {
+        const unaddressable = typeof values !== "object"
         changes.push(
           ...Object.entries(values).map((val) => ({
             path: `${cleanedPath}.${val[0]}`,
             value: val[1],
+            pathSegments: [...cleanedPath.split("."), val[0]],
+            ...(unaddressable ? { isAddressable: false } : {}),
           }))
         )
       } else {
-        changes.push({ path: cleanedPath, value: values })
+        changes.push({
+          path: cleanedPath,
+          value: values,
+          pathSegments: cleanedPath ? cleanedPath.split(".") : [],
+        })
       }
     })
 

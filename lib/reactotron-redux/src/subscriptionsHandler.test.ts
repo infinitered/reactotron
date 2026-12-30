@@ -2,6 +2,52 @@ import createSubscriptionHandler from "./subscriptionsHandler"
 
 describe("createSubscriptionHandler", () => {
   describe("sendSubscriptions", () => {
+    it("preserves distinct keys when overlapping subscriptions produce the same path", () => {
+      const repo = { release: { name: "Reactotron" }, "release.name": "literal" }
+      const stateValuesChange = jest.fn()
+      const handler = createSubscriptionHandler(
+        { reduxStore: { getState: () => ({ repo }) }, stateValuesChange },
+        jest.fn()
+      )
+      const path = "repo.release.name"
+      handler.setSubscriptions(["repo.*", "repo.release.*", path])
+      handler.sendSubscriptions()
+
+      const valid = { path, pathSegments: ["repo", "release", "name"], value: "Reactotron" }
+      expect(stateValuesChange).toHaveBeenCalledWith([
+        { path: "repo.release", pathSegments: ["repo", "release"], value: repo.release },
+        { path, pathSegments: ["repo", "release.name"], value: "literal" },
+        valid,
+        valid,
+      ])
+    })
+
+    it("marks non-object wildcard expansions such as strings as not addressable", () => {
+      const stateValuesChange = jest.fn()
+      const handler = createSubscriptionHandler(
+        { reduxStore: { getState: () => ({ repo: { release: "hi" } }) }, stateValuesChange },
+        jest.fn()
+      )
+      handler.setSubscriptions(["repo.*", "repo.release.*"])
+      handler.sendSubscriptions()
+
+      expect(stateValuesChange).toHaveBeenCalledWith([
+        { path: "repo.release", pathSegments: ["repo", "release"], value: "hi" },
+        {
+          path: "repo.release.0",
+          pathSegments: ["repo", "release", "0"],
+          value: "h",
+          isAddressable: false,
+        },
+        {
+          path: "repo.release.1",
+          pathSegments: ["repo", "release", "1"],
+          value: "i",
+          isAddressable: false,
+        },
+      ])
+    })
+
     it("should return an empty array if there are no subscriptions", () => {
       const mockReactotron = {
         reduxStore: {
@@ -35,7 +81,7 @@ describe("createSubscriptionHandler", () => {
       handler.sendSubscriptions()
 
       expect(mockReactotron.stateValuesChange).toHaveBeenCalledWith([
-        { path: "", value: mockState },
+        { path: "", pathSegments: [], value: mockState },
       ])
     })
 
@@ -55,7 +101,7 @@ describe("createSubscriptionHandler", () => {
       handler.sendSubscriptions()
 
       expect(mockReactotron.stateValuesChange).toHaveBeenCalledWith([
-        { path: null, value: mockState },
+        { path: null, pathSegments: [], value: mockState },
       ])
     })
 
@@ -75,7 +121,7 @@ describe("createSubscriptionHandler", () => {
       handler.sendSubscriptions()
 
       expect(mockReactotron.stateValuesChange).toHaveBeenCalledWith([
-        { path: "", value: mockState },
+        { path: "", pathSegments: [], value: mockState },
       ])
     })
 
@@ -95,8 +141,8 @@ describe("createSubscriptionHandler", () => {
       handler.sendSubscriptions()
 
       expect(mockReactotron.stateValuesChange).toHaveBeenCalledWith([
-        { path: "red1.test", value: true },
-        { path: "red1.obj", value: { nested: true } },
+        { path: "red1.test", pathSegments: ["red1", "test"], value: true },
+        { path: "red1.obj", pathSegments: ["red1", "obj"], value: { nested: true } },
       ])
     })
 
@@ -119,8 +165,8 @@ describe("createSubscriptionHandler", () => {
       handler.sendSubscriptions()
 
       expect(mockReactotron.stateValuesChange).toHaveBeenCalledWith([
-        { path: "red1.obj.nested", value: true },
-        { path: "red1.obj.anotherItem", value: 10 },
+        { path: "red1.obj.nested", pathSegments: ["red1", "obj", "nested"], value: true },
+        { path: "red1.obj.anotherItem", pathSegments: ["red1", "obj", "anotherItem"], value: 10 },
       ])
     })
 
@@ -143,8 +189,8 @@ describe("createSubscriptionHandler", () => {
       handler.sendSubscriptions()
 
       expect(mockReactotron.stateValuesChange).toHaveBeenCalledWith([
-        { path: "red1.obj.nested", value: true },
-        { path: "red1.test", value: true },
+        { path: "red1.obj.nested", pathSegments: ["red1", "obj", "nested"], value: true },
+        { path: "red1.test", pathSegments: ["red1", "test"], value: true },
       ])
     })
 
@@ -167,14 +213,14 @@ describe("createSubscriptionHandler", () => {
       handler.sendSubscriptions()
 
       expect(mockReactotron.stateValuesChange).toHaveBeenCalledWith([
-        { path: "red1.obj.nested", value: true },
+        { path: "red1.obj.nested", pathSegments: ["red1", "obj", "nested"], value: true },
       ])
 
       handler.setSubscriptions(["red1.test"])
       handler.sendSubscriptions()
 
       expect(mockReactotron.stateValuesChange).toHaveBeenCalledWith([
-        { path: "red1.test", value: true },
+        { path: "red1.test", pathSegments: ["red1", "test"], value: true },
       ])
     })
   })
@@ -237,14 +283,14 @@ describe("createSubscriptionHandler", () => {
       handler.sendSubscriptionsIfNeeded()
 
       expect(mockReactotron.stateValuesChange).toHaveBeenLastCalledWith([
-        { path: "session.user.name", value: "Ada" },
+        { path: "session.user.name", pathSegments: ["session", "user", "name"], value: "Ada" },
       ])
 
       mockReactotron.reduxStore.getState.mockReturnValue({ session: { user: null } })
       handler.sendSubscriptionsIfNeeded()
 
       expect(mockReactotron.stateValuesChange).toHaveBeenLastCalledWith([
-        { path: "session.user.name", value: undefined },
+        { path: "session.user.name", pathSegments: ["session", "user", "name"], value: undefined },
       ])
     })
   })

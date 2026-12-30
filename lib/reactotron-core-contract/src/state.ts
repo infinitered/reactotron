@@ -48,7 +48,16 @@ export interface StateValuesResponsePayload {
 }
 
 export interface StateValuesChangePayload {
-  changes: { path: Path; value: Value }[]
+  changes: {
+    path: Path
+    value: Value
+    /** Original property names before wildcard expansion flattened the path. */
+    pathSegments?: string[]
+    /** Relative paths to iterables whose displayed indexes are synthetic. */
+    iterablePaths?: string[][]
+    /** False when a wildcard enumerated keys that pathObject cannot address directly. */
+    isAddressable?: boolean
+  }[]
 }
 
 export interface StateValuesSubscribePayload {

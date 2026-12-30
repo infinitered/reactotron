@@ -262,6 +262,55 @@ describe("resources", () => {
       app.close()
     }
   })
+
+  test("strips Copy Path metadata from state.values.change so iterablePaths cannot leak redacted keys", async () => {
+    const app = await connectMockApp(relayPort)
+    try {
+      app.send(
+        JSON.stringify({
+          type: "state.values.change",
+          payload: {
+            changes: [
+              {
+                path: "auth",
+                pathSegments: ["auth"],
+                iterablePaths: [["password", "recoveryCodes"]],
+                isAddressable: true,
+                value: { password: { recoveryCodes: ["secret-1"] }, username: "alice" },
+              },
+            ],
+          },
+        })
+      )
+      await new Promise((r) => setTimeout(r, 100))
+
+      const subRes = await mcpRequest(mcpPort, {
+        jsonrpc: "2.0",
+        method: "resources/read",
+        id: 8,
+        params: { uri: "reactotron://state/subscriptions" },
+      })
+      const subText = parseSSE(subRes.body).result.contents[0].text
+      expect(subText).not.toContain("recoveryCodes")
+      expect(subText).not.toContain("iterablePaths")
+      expect(subText).not.toContain("pathSegments")
+      expect(subText).not.toContain("isAddressable")
+
+      const timelineRes = await mcpRequest(mcpPort, {
+        jsonrpc: "2.0",
+        method: "resources/read",
+        id: 9,
+        params: { uri: "reactotron://timeline/state.values.change" },
+      })
+      const timelineText = parseSSE(timelineRes.body).result.contents[0].text
+      expect(timelineText).not.toContain("recoveryCodes")
+      expect(timelineText).not.toContain("iterablePaths")
+      expect(timelineText).not.toContain("pathSegments")
+      expect(timelineText).not.toContain("isAddressable")
+    } finally {
+      app.close()
+    }
+  })
 })
 
 describe("tools", () => {

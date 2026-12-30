@@ -1,5 +1,6 @@
 import React from "react"
 import styled from "styled-components"
+import type { GetNodeProps } from "../components/TreeView"
 
 export const RowContainer = styled.div`
   display: flex;
@@ -50,7 +51,7 @@ function textForValue(value: any) {
 }
 
 // eslint-disable-next-line react/display-name
-const makeTable = (obj: unknown) => {
+const makeTable = (obj: unknown, getNodeProps?: GetNodeProps) => {
   const input = obj !== null && typeof obj === "object" ? obj : {}
   const keys = Object.keys(input) ?? []
 
@@ -62,7 +63,7 @@ const makeTable = (obj: unknown) => {
         const textValue = textForValue(value)
 
         return (
-          <RowContainer key={key}>
+          <RowContainer key={key} {...getNodeProps?.([key], value)}>
             <KeyContainer>{key}</KeyContainer>
             <ValueContainer $value={value}>{textValue}</ValueContainer>
           </RowContainer>

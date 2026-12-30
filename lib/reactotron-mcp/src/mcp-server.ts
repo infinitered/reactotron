@@ -19,6 +19,24 @@ export interface ReactotronMcpServer {
   readonly redactionConfig: McpRedactionServerConfig
 }
 
+function stripSubscriptionCopyMetadata(command: Command): Command {
+  if (command.type !== "state.values.change" || !Array.isArray(command.payload?.changes)) {
+    return command
+  }
+
+  return {
+    ...command,
+    payload: {
+      ...command.payload,
+      changes: command.payload.changes.map((change: Record<string, unknown>) => {
+        if (!change || typeof change !== "object") return change
+        const { pathSegments: _p, iterablePaths: _i, isAddressable: _a, ...rest } = change
+        return rest
+      }),
+    },
+  }
+}
+
 export function createMcpServer(
   reactotronServer: ReactotronServer,
   redactionConfig?: Partial<McpRedactionServerConfig>
@@ -39,7 +57,7 @@ export function createMcpServer(
 
   function startBuffering() {
     commandListener = (command: Command) => {
-      commandBuffer.push(command)
+      commandBuffer.push(stripSubscriptionCopyMetadata(command))
       if (commandBuffer.length > BUFFER_SIZE) {
         commandBuffer.shift()
       }
