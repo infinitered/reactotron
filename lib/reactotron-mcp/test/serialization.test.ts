@@ -84,6 +84,14 @@ describe("safeSerialize", () => {
 })
 
 describe("summarizeCommand", () => {
+  test.each([
+    ["no message", { level: "debug" }],
+    ["an undefined message", { level: "debug", message: undefined }],
+  ])("previews a log with %s", (_, payload) => {
+    const summary = summarizeCommand(makeCommand({ payload: payload as any })) as any
+    expect(summary.payloadPreview).toBe("[debug] ")
+  })
+
   test("keeps metadata fields and strips payload", () => {
     const cmd = makeCommand({
       payload: { message: "hello", extraData: "x".repeat(10_000) },
