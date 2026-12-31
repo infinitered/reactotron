@@ -11,6 +11,7 @@ import {
   type SeenConnection,
 } from "../src/redaction"
 import type { McpRedactionRules, McpRedactionConfig } from "reactotron-core-contract"
+import { safeSerialize, summarizeCommand } from "../src/serialization"
 
 describe("redact()", () => {
   const rules: McpRedactionRules = {
@@ -791,6 +792,26 @@ describe("JSON string body redaction", () => {
     expect(parsed.note).not.toContain("sk-ABCDE")
   })
 
+  test("keeps every entry when masked keys collide", () => {
+    const first = `sk-${"a".repeat(24)}`
+    const second = `sk-${"b".repeat(24)}`
+    const body = JSON.stringify({
+      [first]: "one",
+      [second]: "two",
+      [REDACTED]: "three",
+      [`${REDACTED} (2)`]: "four",
+    })
+    const result = redact(body, rules) as string
+    expect(JSON.parse(result)).toEqual({
+      [`${REDACTED} (3)`]: "one",
+      [`${REDACTED} (4)`]: "two",
+      [REDACTED]: "three",
+      [`${REDACTED} (2)`]: "four",
+    })
+    expect(result).not.toContain(first)
+    expect(result).not.toContain(second)
+  })
+
   test("falls through to value patterns when string is not valid JSON", () => {
     const value = "{not valid json sk-ABCDEFGHIJKLMNOPQRSTUVWX"
     const result = redact(value, rules) as string
@@ -1496,6 +1517,28 @@ describe("redactCommand() — rules written against the whole command", () => {
     expect(result.payload).toEqual({ message: { pin: REDACTED } })
   })
 
+  test("keeps JSON path masks in top-level diff metadata", () => {
+    const diff = [{ path: "count", value: 1, meta: '{"pin":"sample","ok":true}' }]
+    const result = redactor({ statePathPatterns: ["pin"] }).redactCommand({
+      type: "state.action.complete",
+      payload: {},
+      diff,
+    } as any)
+    expect(result.diff).toEqual([{ ...diff[0], meta: '{"pin":"[REDACTED]","ok":true}' }])
+  })
+
+  test("a back-reference to the command cannot expose its unmasked diff", () => {
+    const cmd = {
+      type: "log",
+      payload: {} as Record<string, unknown>,
+      diff: [{ path: "pin", value: "sample" }],
+    }
+    cmd.payload.owner = cmd
+    const result = redactor({ statePathPatterns: ["pin"] }).redactCommand(cmd as any)
+    expect(result.payload).toEqual({ owner: { _circular: REDACTED } })
+    expect(safeSerialize(result)).not.toContain("sample")
+  })
+
   test("applies key rules to every field of the command", () => {
     const command = { type: "log", payload: {}, diff: [{ path: ["a"], value: "raw" }] }
     expect(redactor({ sensitiveKeys: ["diff"] }).redactCommand(command as any).diff).toBe(REDACTED)
@@ -1581,5 +1624,196 @@ describe("connection rules after pruning or out-of-order introductions", () => {
     // Connection 2 introduced itself first, so events from 1 never need its rules.
     pruneSeenConnections(seen, [], [{ connectionId: 1 } as any], new Map())
     expect([...seen.keys()]).toEqual([1])
+  })
+})
+
+describe("redactCommand() — MMKV display events", () => {
+  const mmkvDisplay = (payload: unknown, rules: McpRedactionRules = {}) =>
+    createRedactor(mockServer(), {
+      ...DEFAULT_SERVER_CONFIG,
+      defaults: { ...DEFAULT_SERVER_CONFIG.defaults, ...rules },
+    }).redactCommand({ type: "display", payload } as any).payload as any
+
+  test.each([
+    ["a string", "auth_password", "hunter2"],
+    ["a number", "user_secret", 1234],
+    ["a boolean", "api_token", true],
+  ])("masks the value of a sensitive key with %s value", (_label, key, rawValue) => {
+    const payload = mmkvDisplay({
+      name: "MMKV",
+      value: { key, value: rawValue },
+      preview: `Set "${key}" to ${rawValue}`,
+      important: true,
+    })
+
+    expect(payload.value).toEqual({ key, value: REDACTED })
+    expect(payload.preview).toBe(`Set "${key}" to [REDACTED]`)
+  })
+
+  test("keeps a delete on a sensitive key intact", () => {
+    const payload = mmkvDisplay({
+      name: "MMKV",
+      value: { key: "auth_password", deleted: true },
+      preview: 'Deleted "auth_password"',
+      important: true,
+    })
+
+    expect(payload.value).toEqual({ key: "auth_password", deleted: true })
+    expect(payload.preview).toBe('Deleted "auth_password"')
+  })
+
+  test("keeps a non-string fallback on a sensitive key intact", () => {
+    const payload = mmkvDisplay({
+      name: "MMKV",
+      value: { key: "auth_password", value: undefined },
+      preview: 'Updated "auth_password" (non-string value)',
+      important: true,
+    })
+
+    expect(payload.value).toEqual({ key: "auth_password", value: undefined })
+    expect(payload.preview).toBe('Updated "auth_password" (non-string value)')
+  })
+
+  test("masks an unexpected preview on a sensitive key that has a value", () => {
+    const payload = mmkvDisplay({
+      name: "MMKV",
+      value: { key: "auth_password", value: "hunter2" },
+      preview: "Stored the auth_password entry",
+      important: true,
+    })
+
+    expect(payload.preview).toBe(REDACTED)
+  })
+
+  test("redacts sensitive fields inside a JSON string value and its preview", () => {
+    const payload = mmkvDisplay({
+      name: "MMKV",
+      value: { key: "app_settings", value: '{"password":"abc","theme":"dark"}' },
+      preview: 'Set "app_settings" to {"password":"abc","theme":"dark"}',
+      important: true,
+    })
+
+    expect(payload.value.value).toBe('{"password":"[REDACTED]","theme":"dark"}')
+    expect(payload.preview).toBe('Set "app_settings" to {"password":"[REDACTED]","theme":"dark"}')
+  })
+
+  test.each([
+    ["a string", "theme", "dark", 'Set "theme" to dark'],
+    ["a number", "count", 42, 'Set "count" to 42'],
+    ["a boolean", "enabled", true, 'Set "enabled" to true'],
+  ])("leaves a non-sensitive key with %s value alone", (_label, key, rawValue, preview) => {
+    const payload = mmkvDisplay({
+      name: "MMKV",
+      value: { key, value: rawValue },
+      preview,
+      important: true,
+    })
+
+    expect(payload.value).toEqual({ key, value: rawValue })
+    expect(payload.preview).toBe(preview)
+  })
+
+  const theme = {
+    name: "MMKV",
+    value: { key: "theme", value: "dark" },
+    preview: 'Set "theme" to dark',
+  }
+
+  test.each([
+    ["preview", REDACTED],
+    ["value", 'Set "[REDACTED]" to [REDACTED]'],
+    ["value.*", 'Set "[REDACTED]" to [REDACTED]'],
+    ["value.key", 'Set "[REDACTED]" to dark'],
+    ["value.value", 'Set "theme" to [REDACTED]'],
+  ])("applies %s at either root to the preview", (path, expected) => {
+    for (const pattern of [path, `payload.${path}`]) {
+      const payload = mmkvDisplay(theme, { statePathPatterns: [pattern] })
+      expect(payload.preview).toBe(expected)
+    }
+  })
+
+  test("keeps partial masks spanning the preview prefix and value", () => {
+    expect(mmkvDisplay(theme, { valuePatterns: ["to dark"] }).preview).toBe('Set "theme" [REDACTED]')
+  })
+
+  test("masks the preview when whole-string and field masks disagree", () => {
+    const payload = mmkvDisplay(theme, {
+      valuePatterns: ["to dark"],
+      statePathPatterns: ["payload.value.key"],
+    })
+    expect(payload.preview).toBe(REDACTED)
+  })
+
+  test.each([
+    ["?token=sample&ok=1", "?token=[REDACTED]&ok=1"],
+    ["before Bearer sample after", "before [REDACTED] after"],
+    ['{"Bearer sample":"ok"}', '{"[REDACTED]":"ok"}'],
+    ['{"password":"sample"', REDACTED],
+  ])("redacts %s in both copies of a stored string", (value, expected) => {
+    const payload = mmkvDisplay({
+      name: "MMKV",
+      value: { key: "prefs", value },
+      preview: `Set "prefs" to ${value}`,
+    })
+    expect(payload.value.value).toBe(expected)
+    expect(payload.preview).toBe(`Set "prefs" to ${expected}`)
+  })
+
+  test("does not expose JSON beyond the nested string depth limit", () => {
+    let value = '{"password":"sample"}'
+    for (let i = 0; i < 5; i++) value = JSON.stringify({ nested: value })
+    const payload = mmkvDisplay({
+      name: "MMKV",
+      value: { key: "prefs", value },
+      preview: `Set "prefs" to ${value}`,
+    })
+    expect(safeSerialize(payload)).not.toContain("sample")
+  })
+
+  test.each([
+    { value: { key: "password" }, preview: "Stored sample" },
+    { value: { key: "password", value: 1 }, preview: { text: "sample" } },
+    {
+      value: { key: "prefs", value: '{"password":"sample"}' },
+      preview: 'Saved {"password":"sample"}',
+    },
+    { value: { key: "prefs", value: "ok" }, preview: 'Set "prefs" to {"password":"sample"' },
+    { value: { key: 42, value: "sample" }, preview: 'Set "password" to sample' },
+    { value: null, preview: 'Set "password" to sample' },
+    { preview: 'Set "password" to sample' },
+  ])("does not expose malformed or custom previews in either timeline (%#)", (fields) => {
+    const payload = { name: "MMKV", ...fields }
+    const result = createRedactor(mockServer(), DEFAULT_SERVER_CONFIG).redactCommand({
+      type: "display",
+      payload,
+    } as any)
+    expect(safeSerialize(result)).not.toContain("sample")
+    expect(safeSerialize(summarizeCommand(result))).not.toContain("sample")
+  })
+
+  test.each([
+    'Set "token=sample" to raw',
+    'Deleted "token=sample"',
+    'Updated "token=sample" (non-string value)',
+  ])("redacts the key in %s", (preview) => {
+    const payload = mmkvDisplay({
+      name: "MMKV",
+      value: { key: "token=sample", value: "raw" },
+      preview,
+    })
+    expect(payload.value).toEqual({ key: "token=[REDACTED]", value: REDACTED })
+    expect(safeSerialize(payload)).not.toContain("sample")
+  })
+
+  test("leaves a non-MMKV display event alone", () => {
+    const payload = mmkvDisplay({
+      name: "CUSTOM",
+      value: { key: "auth_password", value: "hunter2" },
+      preview: 'Set "auth_password" to hunter2',
+      important: true,
+    })
+
+    expect(payload.value).toEqual({ key: "auth_password", value: "hunter2" })
+    expect(payload.preview).toBe('Set "auth_password" to hunter2')
   })
 })
