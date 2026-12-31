@@ -13,16 +13,17 @@ export interface MmkvPluginConfig {
   ignore?: Array<string>
 }
 
-interface Listener {
-  remove: () => void
-}
+type SetValue = Parameters<MMKV["set"]>[1] | ArrayBuffer | Uint8Array
+type Subscriber = (key: string, value?: SetValue) => void
+
+const observers = new WeakMap<MMKV, ReturnType<typeof observeStorage>>()
 
 /**
  * Formats a value captured from `storage.set` for display.
  * Strings, numbers and booleans pass through so they keep their real JS type;
  * binary data is summarized instead of dumped into the payload.
  */
-function formatSetValue(value: unknown) {
+function formatSetValue(value: SetValue) {
   if (value instanceof ArrayBuffer) {
     return `<ArrayBuffer (${value.byteLength} bytes)>`
   }
@@ -30,6 +31,93 @@ function formatSetValue(value: unknown) {
     return `<${value.constructor?.name || "TypedArray"} (${value.byteLength} bytes)>`
   }
   return value
+}
+
+// Only patch writable methods. Assigning through an inherited setter can
+// change its backing state even when deleting the wrapper succeeds.
+function wrapSet(storage: MMKV, wrap: (original: MMKV["set"]) => MMKV["set"]) {
+  try {
+    let owner: object | null = storage
+    while (owner) {
+      const descriptor = Object.getOwnPropertyDescriptor(owner, "set")
+      if (!descriptor) {
+        owner = Object.getPrototypeOf(owner)
+        continue
+      }
+      if (!descriptor.writable || typeof descriptor.value !== "function") break
+
+      const wrapped = wrap(descriptor.value)
+      storage.set = wrapped
+      return () => {
+        try {
+          if (Object.getOwnPropertyDescriptor(storage, "set")?.value !== wrapped) return
+          if (owner === storage) storage.set = descriptor.value
+          else Reflect.deleteProperty(storage, "set")
+        } catch {
+          // The app may have frozen storage since connecting.
+        }
+      }
+    }
+  } catch {
+    // Some native objects reject property inspection or assignment.
+  }
+  return undefined
+}
+
+function observeStorage(storage: MMKV) {
+  const subscribers = new Set<Subscriber>()
+  const delayed = new Map<string, number>()
+  let pending: { key: string; value: SetValue } | undefined
+
+  function publishWrite(key: string, value: SetValue) {
+    pending = undefined
+    subscribers.forEach((notify) => notify(key, value))
+  }
+
+  const listener = storage.addOnValueChangedListener((key) => {
+    if (pending?.key === key) {
+      publishWrite(key, pending.value)
+      return
+    }
+
+    const count = delayed.get(key)
+    if (count) {
+      if (count === 1) delayed.delete(key)
+      else delayed.set(key, count - 1)
+      return
+    }
+    subscribers.forEach((notify) => notify(key))
+  })
+
+  const restore = wrapSet(storage, (original) => {
+    return function (this: MMKV, key, value) {
+      if (!subscribers.size) return original.call(this, key, value)
+      const previous = pending
+      pending = { key, value }
+      try {
+        const result = original.call(this, key, value)
+        // Nitro can deliver the notification after set returns. Log the
+        // successful write now and skip its echo without retaining the value.
+        if (pending) {
+          delayed.set(key, (delayed.get(key) ?? 0) + 1)
+          publishWrite(key, value)
+        }
+        return result
+      } finally {
+        pending = previous
+      }
+    }
+  })
+
+  return {
+    subscribers,
+    stop() {
+      observers.delete(storage)
+      delayed.clear()
+      restore?.()
+      listener.remove()
+    },
+  }
 }
 
 /**
@@ -50,101 +138,57 @@ export default function mmkvPlugin<Client extends ReactotronCore = ReactotronCor
   /** This gives us the ability to ignore specific writes for less noise */
   const ignore = config.ignore ?? []
 
+  const { storage } = config
   return (reactotron: Client) => {
-    let listener: Listener | undefined
-    let originalSet: MMKV["set"] | undefined
-    let wrappedSet: MMKV["set"] | undefined
-    let hadOwnSet = false
-    let pendingSet: { key: string; value: unknown } | undefined
+    const notify: Subscriber = (key, captured) => {
+      if (ignore.includes(key)) return
+
+      let value = captured
+      let deleted = false
+      if (value === undefined) {
+        try {
+          deleted = !storage.contains(key)
+          if (!deleted) value = storage.getString(key)
+        } catch {
+          // Native reads can fail for values that cannot be decoded as strings.
+        }
+      }
+
+      if (deleted) {
+        reactotron.display({
+          name: "MMKV",
+          value: { key, deleted: true },
+          preview: `Deleted "${key}"`,
+          important: true,
+        })
+        return
+      }
+
+      const formatted = value === undefined ? null : formatSetValue(value)
+      reactotron.display({
+        name: "MMKV",
+        value: { key, value: formatted },
+        preview:
+          formatted === null
+            ? `Updated "${key}" (non-string value)`
+            : `Set "${key}" to ${formatted}`,
+        important: true,
+      })
+    }
 
     return {
       onConnect() {
-        // already connected — don't stack listeners or wrap `set` twice
-        if (listener) return
-
-        listener = config.storage.addOnValueChangedListener((key) => {
-          if (ignore.includes(key)) return
-
-          if (pendingSet && pendingSet.key === key) {
-            const formattedValue = formatSetValue(pendingSet.value)
-            reactotron.display({
-              name: "MMKV",
-              value: { key, value: formattedValue },
-              preview: `Set "${key}" to ${formattedValue}`,
-              important: true,
-            })
-            return
-          }
-
-          if (!config.storage.contains(key)) {
-            reactotron.display({
-              name: "MMKV",
-              value: { key, deleted: true },
-              preview: `Deleted "${key}"`,
-              important: true,
-            })
-            return
-          }
-
-          const stringValue = config.storage.getString(key)
-          if (stringValue !== undefined) {
-            reactotron.display({
-              name: "MMKV",
-              value: { key, value: stringValue },
-              preview: `Set "${key}" to ${stringValue}`,
-              important: true,
-            })
-          } else {
-            reactotron.display({
-              name: "MMKV",
-              value: { key, value: undefined },
-              preview: `Updated "${key}" (non-string value)`,
-              important: true,
-            })
-          }
-        })
-
-        // wrap `set` so we can log the real value type (numbers, booleans,
-        // buffers) instead of only what `getString` can read back. MMKV v4
-        // Nitro HostObjects may have a non-writable `set`, so bail quietly.
-        if (typeof config.storage.set === "function") {
-          const orig = config.storage.set
-          const own = Object.prototype.hasOwnProperty.call(config.storage, "set")
-          const nextSet: MMKV["set"] = function (this: MMKV, key, value) {
-            const prevPending = pendingSet
-            pendingSet = { key, value }
-            try {
-              return orig.call(this, key, value)
-            } finally {
-              pendingSet = prevPending
-            }
-          }
-          try {
-            config.storage.set = nextSet
-            if (config.storage.set === nextSet) {
-              originalSet = orig
-              wrappedSet = nextSet
-              hadOwnSet = own
-            }
-          } catch {}
+        let observer = observers.get(storage)
+        if (!observer) {
+          observer = observeStorage(storage)
+          observers.set(storage, observer)
         }
+        observer.subscribers.add(notify)
       },
       onDisconnect() {
-        listener?.remove()
-        listener = undefined
-
-        if (originalSet && config.storage.set === wrappedSet) {
-          try {
-            if (hadOwnSet) {
-              config.storage.set = originalSet
-            } else {
-              delete (config.storage as any).set
-            }
-          } catch {}
-        }
-        originalSet = undefined
-        wrappedSet = undefined
-        hadOwnSet = false
+        const observer = observers.get(storage)
+        if (!observer?.subscribers.delete(notify)) return
+        if (!observer.subscribers.size) observer.stop()
       },
     }
   }

@@ -1,12 +1,8 @@
-import mmkvPlugin from "../src/reactotron-react-native-mmkv"
+import mmkvPlugin from "../src"
 import type { MMKV } from "react-native-mmkv"
 import type { ReactotronCore } from "reactotron-core-client"
 
-type StoredValue =
-  | { type: "string"; value: string }
-  | { type: "number"; value: number }
-  | { type: "boolean"; value: boolean }
-  | { type: "buffer"; value: Uint8Array | ArrayBuffer }
+type StoredValue = Parameters<MMKV["set"]>[1] | Uint8Array | ArrayBuffer
 
 /**
  * In-memory MMKV stand-in. `set`/`delete` fire registered
@@ -17,25 +13,28 @@ class MockMMKV {
   listenerSet = new Set<(key: string) => void>()
   throwingKeys = new Set<string>()
 
-  set(key: string, value: boolean | string | number | Uint8Array | ArrayBuffer) {
+  set(key: string, value: StoredValue) {
     if (this.throwingKeys.has(key)) {
       throw new Error(`native set failed for "${key}"`)
     }
-    const type =
-      typeof value === "string"
-        ? "string"
-        : typeof value === "number"
-          ? "number"
-          : typeof value === "boolean"
-            ? "boolean"
-            : "buffer"
-    this.data.set(key, { type, value } as StoredValue)
-    this.emit(key)
+    this.nativeWrite(key, value)
   }
 
   delete(key: string) {
     this.data.delete(key)
     this.emit(key)
+  }
+
+  remove(key: string) {
+    if (!this.data.delete(key)) return false
+    this.emit(key)
+    return true
+  }
+
+  clearAll() {
+    const keys = Array.from(this.data.keys())
+    this.data.clear()
+    keys.forEach((key) => this.emit(key))
   }
 
   contains(key: string) {
@@ -44,7 +43,7 @@ class MockMMKV {
 
   getString(key: string) {
     const entry = this.data.get(key)
-    return entry?.type === "string" ? entry.value : undefined
+    return typeof entry === "string" ? entry : undefined
   }
 
   addOnValueChangedListener(onValueChanged: (key: string) => void) {
@@ -53,7 +52,7 @@ class MockMMKV {
   }
 
   emit(key: string) {
-    for (const cb of [...this.listenerSet]) {
+    for (const cb of Array.from(this.listenerSet)) {
       cb(key)
     }
   }
@@ -81,8 +80,9 @@ describe("reactotron-react-native-mmkv", () => {
   })
 
   describe("storage.set logging", () => {
-    it.each([
+    it.each<[string, string, StoredValue, string | number | boolean, string]>([
       ["a string", "theme", "dark", "dark", 'Set "theme" to dark'],
+      ["an empty string", "theme", "", "", 'Set "theme" to '],
       ["a number", "count", 42, 42, 'Set "count" to 42'],
       ["zero", "count", 0, 0, 'Set "count" to 0'],
       ["a boolean", "enabled", true, true, 'Set "enabled" to true'],
@@ -90,7 +90,7 @@ describe("reactotron-react-native-mmkv", () => {
       [
         "a Uint8Array",
         "blob",
-        new Uint8Array([1, 2, 3]),
+        new Uint8Array(8).subarray(2, 5),
         "<Uint8Array (3 bytes)>",
         'Set "blob" to <Uint8Array (3 bytes)>',
       ],
@@ -105,7 +105,7 @@ describe("reactotron-react-native-mmkv", () => {
       const { reactotron, plugin } = createPlugin(storage)
       plugin.onConnect()
 
-      storage.set(key, rawValue as string)
+      storage.set(key, rawValue)
 
       expect(reactotron.display).toHaveBeenCalledTimes(1)
       expect(reactotron.display).toHaveBeenCalledWith({
@@ -118,6 +118,30 @@ describe("reactotron-react-native-mmkv", () => {
   })
 
   describe("deletes", () => {
+    it("reports remove and clearAll once per removed, non-ignored key", () => {
+      const { reactotron, plugin } = createPlugin(storage, ["ignored"])
+      plugin.onConnect()
+      storage.set("count", 0)
+      storage.set("theme", "")
+      storage.set("ignored", false)
+      reactotron.display.mockClear()
+
+      expect(storage.remove("count")).toBe(true)
+      expect(storage.remove("count")).toBe(false)
+      storage.clearAll()
+
+      expect(reactotron.display.mock.calls).toStrictEqual(
+        ["count", "theme"].map((key) => [
+          {
+            name: "MMKV",
+            value: { key, deleted: true },
+            preview: `Deleted "${key}"`,
+            important: true,
+          },
+        ])
+      )
+    })
+
     it("logs a delete as a deletion", () => {
       const { reactotron, plugin } = createPlugin(storage)
       plugin.onConnect()
@@ -138,11 +162,42 @@ describe("reactotron-react-native-mmkv", () => {
   })
 
   describe("external/native writes", () => {
+    it("preserves typed writes when the listener runs later and drops callbacks after disconnect", () => {
+      const { reactotron, plugin } = createPlugin(storage)
+      const callbacks: Array<() => void> = []
+      storage.emit = (key) => storage.listenerSet.forEach((cb) => callbacks.push(() => cb(key)))
+      plugin.onConnect()
+      storage.set("count", 1)
+      storage.set("count", 2)
+      callbacks.splice(0).forEach((cb) => cb())
+      expect(reactotron.display.mock.calls.map(([event]) => event.value)).toStrictEqual([
+        { key: "count", value: 1 },
+        { key: "count", value: 2 },
+      ])
+
+      storage.nativeWrite("theme", "dark")
+      plugin.onDisconnect()
+      plugin.onConnect()
+      callbacks.forEach((cb) => cb())
+      expect(reactotron.display).toHaveBeenCalledTimes(2)
+    })
+
+    it("does not let a failed string read break a write", () => {
+      const { reactotron, plugin } = createPlugin(storage)
+      storage.getString = () => {
+        throw new Error("decode failed")
+      }
+      Object.freeze(storage)
+      plugin.onConnect()
+      storage.set("blob", new Uint8Array(8))
+      expect(reactotron.display.mock.calls[0][0].value).toStrictEqual({ key: "blob", value: null })
+    })
+
     it("logs a native string write via getString", () => {
       const { reactotron, plugin } = createPlugin(storage)
       plugin.onConnect()
 
-      storage.nativeWrite("theme", { type: "string", value: "dark" })
+      storage.nativeWrite("theme", "dark")
 
       expect(reactotron.display).toHaveBeenCalledWith({
         name: "MMKV",
@@ -152,19 +207,19 @@ describe("reactotron-react-native-mmkv", () => {
       })
     })
 
-    it.each([
-      ["number", { type: "number", value: 42 } as StoredValue],
-      ["boolean", { type: "boolean", value: true } as StoredValue],
-      ["buffer", { type: "buffer", value: new Uint8Array([9]) } as StoredValue],
+    it.each<[string, StoredValue]>([
+      ["number", 42],
+      ["boolean", true],
+      ["buffer", new Uint8Array([9])],
     ])("logs a native %s write as a non-string update", (_label, entry) => {
       const { reactotron, plugin } = createPlugin(storage)
       plugin.onConnect()
 
       storage.nativeWrite("secret", entry)
 
-      expect(reactotron.display).toHaveBeenCalledWith({
+      expect(JSON.parse(JSON.stringify(reactotron.display.mock.calls[0][0]))).toStrictEqual({
         name: "MMKV",
-        value: { key: "secret", value: undefined },
+        value: { key: "secret", value: null },
         preview: 'Updated "secret" (non-string value)',
         important: true,
       })
@@ -172,6 +227,36 @@ describe("reactotron-react-native-mmkv", () => {
   })
 
   describe("frozen / non-writable storage", () => {
+    it("leaves an inherited accessor intact", () => {
+      const original = storage.set
+      let method = original
+      const prototype = Object.create(MockMMKV.prototype, {
+        set: { get: () => method, set: (next: typeof original) => (method = next) },
+      })
+      Object.setPrototypeOf(storage, prototype)
+      const { plugin, reactotron } = createPlugin(storage)
+      plugin.onConnect()
+      storage.set("theme", "dark")
+      plugin.onDisconnect()
+      expect(reactotron.display).toHaveBeenCalledTimes(1)
+      expect(storage.set).toBe(original)
+      expect(Object.prototype.hasOwnProperty.call(storage, "set")).toBe(false)
+    })
+
+    it("can listen even if reading set throws", () => {
+      Object.defineProperty(storage, "set", {
+        get() {
+          throw new Error("unavailable")
+        },
+      })
+      const { plugin, reactotron } = createPlugin(storage)
+      plugin.onConnect()
+      storage.nativeWrite("theme", "dark")
+      plugin.onDisconnect()
+      expect(reactotron.display).toHaveBeenCalledTimes(1)
+      expect(storage.listenerSet.size).toBe(0)
+    })
+
     it("still logs strings, deletes, and non-string updates", () => {
       const { reactotron, plugin } = createPlugin(storage)
       Object.freeze(storage)
@@ -189,7 +274,7 @@ describe("reactotron-react-native-mmkv", () => {
       storage.set("count", 42)
       expect(reactotron.display).toHaveBeenCalledWith({
         name: "MMKV",
-        value: { key: "count", value: undefined },
+        value: { key: "count", value: null },
         preview: 'Updated "count" (non-string value)',
         important: true,
       })
@@ -224,6 +309,33 @@ describe("reactotron-react-native-mmkv", () => {
   })
 
   describe("onDisconnect", () => {
+    it("restores set after plugins disconnect in connection order", () => {
+      const first = createPlugin(storage, ["count"])
+      const second = createPlugin(storage)
+      first.plugin.onConnect()
+      second.plugin.onConnect()
+      storage.set("count", 1)
+      first.plugin.onDisconnect()
+      storage.set("count", 2)
+      second.plugin.onDisconnect()
+      expect(first.reactotron.display).not.toHaveBeenCalled()
+      expect(second.reactotron.display.mock.calls.map(([event]) => event.value)).toStrictEqual([
+        { key: "count", value: 1 },
+        { key: "count", value: 2 },
+      ])
+      expect(storage.set).toBe(MockMMKV.prototype.set)
+      expect(storage.listenerSet.size).toBe(0)
+    })
+
+    it("preserves a replacement installed by the app", () => {
+      const { plugin } = createPlugin(storage)
+      plugin.onConnect()
+      const replacement = jest.fn()
+      storage.set = replacement
+      plugin.onDisconnect()
+      expect(storage.set).toBe(replacement)
+    })
+
     it("removes the listener and restores a prototype-inherited set", () => {
       const { reactotron, plugin } = createPlugin(storage)
       plugin.onConnect()
@@ -260,12 +372,12 @@ describe("reactotron-react-native-mmkv", () => {
 
       expect(storage.listenerSet.size).toBe(1)
 
-      storage.set("theme", "dark")
+      storage.set("count", 42)
       expect(reactotron.display).toHaveBeenCalledTimes(1)
       expect(reactotron.display).toHaveBeenCalledWith({
         name: "MMKV",
-        value: { key: "theme", value: "dark" },
-        preview: 'Set "theme" to dark',
+        value: { key: "count", value: 42 },
+        preview: 'Set "count" to 42',
         important: true,
       })
     })
@@ -291,6 +403,30 @@ describe("reactotron-react-native-mmkv", () => {
   })
 
   describe("pendingSet edge cases", () => {
+    it("reports a same-key delete during display", () => {
+      const { reactotron, plugin } = createPlugin(storage)
+      plugin.onConnect()
+      reactotron.display.mockImplementationOnce(() => storage.delete("count"))
+      storage.set("count", 42)
+      expect(reactotron.display.mock.calls.map(([event]) => event.value)).toStrictEqual([
+        { key: "count", value: 42 },
+        { key: "count", deleted: true },
+      ])
+    })
+
+    it("restores the outer write when another listener writes first", () => {
+      storage.addOnValueChangedListener((key) => {
+        if (key === "outer") storage.set("inner", false)
+      })
+      const { reactotron, plugin } = createPlugin(storage)
+      plugin.onConnect()
+      storage.set("outer", 42)
+      expect(reactotron.display.mock.calls.map(([event]) => event.value)).toStrictEqual([
+        { key: "inner", value: false },
+        { key: "outer", value: 42 },
+      ])
+    })
+
     it("handles re-entrant set inside a listener without stale state", () => {
       const { reactotron, plugin } = createPlugin(storage)
       plugin.onConnect()
@@ -317,10 +453,10 @@ describe("reactotron-react-native-mmkv", () => {
 
       reactotron.display.mockClear()
       // a stale pendingSet would mislabel this native non-string write
-      storage.nativeWrite("outer", { type: "number", value: 8 })
+      storage.nativeWrite("outer", 8)
       expect(reactotron.display).toHaveBeenCalledWith({
         name: "MMKV",
-        value: { key: "outer", value: undefined },
+        value: { key: "outer", value: null },
         preview: 'Updated "outer" (non-string value)',
         important: true,
       })
@@ -331,13 +467,14 @@ describe("reactotron-react-native-mmkv", () => {
       plugin.onConnect()
 
       storage.throwingKeys.add("boom")
-      expect(() => storage.set("boom", "x")).toThrow()
+      expect(() => storage.set("boom", "x")).toThrow('native set failed for "boom"')
+      expect(reactotron.display).not.toHaveBeenCalled()
 
       // a stale pendingSet for the same key would mislabel this native write
-      storage.nativeWrite("boom", { type: "number", value: 5 })
+      storage.nativeWrite("boom", 5)
       expect(reactotron.display).toHaveBeenCalledWith({
         name: "MMKV",
-        value: { key: "boom", value: undefined },
+        value: { key: "boom", value: null },
         preview: 'Updated "boom" (non-string value)',
         important: true,
       })
