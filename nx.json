@@ -7,7 +7,7 @@
       "cache": true
     },
     "version": {
-      "dependsOn": [{ "target": "^version", "params": "forward" }],
+      "dependsOn": [{ "dependencies": true, "target": "version", "params": "forward" }],
       "options": {
         "preset": "conventional",
         "tagPrefix": "{projectName}@",
