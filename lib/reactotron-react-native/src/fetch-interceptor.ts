@@ -70,8 +70,8 @@ function getUrl(input: unknown): string {
 }
 
 function getMethod(input: unknown, init?: { method?: string }): string {
-  if (isRequest(input) && input.method) return input.method.toUpperCase()
   if (init && init.method) return String(init.method).toUpperCase()
+  if (isRequest(input) && input.method) return input.method.toUpperCase()
   return "GET"
 }
 

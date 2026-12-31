@@ -212,4 +212,23 @@ describe("networking plugin (expo/fetch path)", () => {
     expect(tronRequest.data).toBe("raw-bytes")
     expect(tronResponse.body).toBe("~~~ skipped ~~~")
   })
+
+  it("preserves '=' in query param values and strips URL fragments", async () => {
+    connect(makeResponse(200, { "content-type": "application/json" }, "{}"))
+
+    await (globalThis.fetch as any)(
+      "https://example.com/x?token=abc==&sig=a=b&ok=1&access%5Ftoken=x#section"
+    )
+    await (globalThis.fetch as any)("https://example.com/x#frag?not=query")
+    await flushPromises()
+
+    expect(reactotron.apiResponse).toHaveBeenCalledTimes(2)
+    expect(reactotron.apiResponse.mock.calls[0][0].params).toEqual({
+      token: "abc==",
+      sig: "a=b",
+      ok: "1",
+      access_token: "x",
+    })
+    expect(reactotron.apiResponse.mock.calls[1][0].params).toBeNull()
+  })
 })

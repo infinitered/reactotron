@@ -154,9 +154,14 @@ const trackGlobalErrors = (options?: TrackGlobalErrorsOptions) => (reactotron: R
       })
   }
 
+  let isTracking = false
+
   // the reactotron plugin interface
   return {
     onConnect: () => {
+      if (isTracking) return
+      isTracking = true
+
       LogBox.addException = new Proxy(LogBox.addException, {
         apply: function (target, thisArg, argumentsList: Parameters<typeof LogBox.addException>) {
           const error = argumentsList[0]

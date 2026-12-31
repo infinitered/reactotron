@@ -13,8 +13,13 @@ const trackGlobalLogs = () => (reactotron: ReactotronCore) => {
   assertHasLoggerPlugin(reactotron)
   const client = reactotron as ReactotronCore & InferFeatures<ReactotronCore, LoggerPlugin>
 
+  let isTracking = false
+
   return {
     onConnect: () => {
+      if (isTracking) return
+      isTracking = true
+
       const originalConsoleLog = console.log
       console.log = (...args: Parameters<typeof console.log>) => {
         originalConsoleLog(...args)
