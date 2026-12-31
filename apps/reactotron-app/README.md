@@ -32,6 +32,10 @@ You plug it into your app as a dev dependency so it adds nothing to your product
 Reactotron on the left, demo React Native app on the right.
 ![Desktop](../../docs/plugins/images/readme/reactotron-demo-app.gif)
 
+# Downloads
+
+Installers for macOS, Windows, and Linux are attached to each `reactotron-app` [release on GitHub](https://github.com/infinitered/reactotron/releases). Windows has both an MSI and a setup `.exe`.
+
 # Documentation
 
 See our documentation site here: https://docs.infinite.red/reactotron/
