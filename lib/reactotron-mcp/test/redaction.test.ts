@@ -1583,3 +1583,149 @@ describe("connection rules after pruning or out-of-order introductions", () => {
     expect([...seen.keys()]).toEqual([1])
   })
 })
+
+describe("redactCommand() — MMKV display events", () => {
+  const redactor = createRedactor(mockServer(), DEFAULT_SERVER_CONFIG)
+
+  const mmkvDisplay = (payload: unknown) =>
+    redactor.redactCommand({ type: "display", payload } as any).payload as any
+
+  test("masks the value of a sensitive key with a string value", () => {
+    const payload = mmkvDisplay({
+      name: "MMKV",
+      value: { key: "auth_password", value: "hunter2" },
+      preview: 'Set "auth_password" to hunter2',
+      important: true,
+    })
+
+    expect(payload.value).toEqual({ key: "auth_password", value: REDACTED })
+    expect(payload.preview).toBe('Set "auth_password" to [REDACTED]')
+  })
+
+  test.each([
+    ["a number", "user_secret", 1234],
+    ["a boolean", "api_token", true],
+  ])("masks the value of a sensitive key with %s value", (_label, key, rawValue) => {
+    const payload = mmkvDisplay({
+      name: "MMKV",
+      value: { key, value: rawValue },
+      preview: `Set "${key}" to ${rawValue}`,
+      important: true,
+    })
+
+    expect(payload.value).toEqual({ key, value: REDACTED })
+    expect(payload.preview).toBe(`Set "${key}" to [REDACTED]`)
+  })
+
+  test("keeps a delete on a sensitive key intact", () => {
+    const payload = mmkvDisplay({
+      name: "MMKV",
+      value: { key: "auth_password", deleted: true },
+      preview: 'Deleted "auth_password"',
+      important: true,
+    })
+
+    expect(payload.value).toEqual({ key: "auth_password", deleted: true })
+    expect(payload.preview).toBe('Deleted "auth_password"')
+  })
+
+  test("keeps a non-string fallback on a sensitive key intact", () => {
+    const payload = mmkvDisplay({
+      name: "MMKV",
+      value: { key: "auth_password", value: undefined },
+      preview: 'Updated "auth_password" (non-string value)',
+      important: true,
+    })
+
+    expect(payload.value).toEqual({ key: "auth_password", value: undefined })
+    expect(payload.preview).toBe('Updated "auth_password" (non-string value)')
+  })
+
+  test("masks an unexpected preview on a sensitive key that has a value", () => {
+    const payload = mmkvDisplay({
+      name: "MMKV",
+      value: { key: "auth_password", value: "hunter2" },
+      preview: "Stored the auth_password entry",
+      important: true,
+    })
+
+    expect(payload.preview).toBe(REDACTED)
+  })
+
+  test("redacts sensitive fields inside a JSON string value and its preview", () => {
+    const payload = mmkvDisplay({
+      name: "MMKV",
+      value: { key: "app_settings", value: '{"password":"abc","theme":"dark"}' },
+      preview: 'Set "app_settings" to {"password":"abc","theme":"dark"}',
+      important: true,
+    })
+
+    expect(payload.value.value).toBe('{"password":"[REDACTED]","theme":"dark"}')
+    expect(payload.preview).toBe('Set "app_settings" to {"password":"[REDACTED]","theme":"dark"}')
+  })
+
+  test.each([
+    ["a string", "theme", "dark", 'Set "theme" to dark'],
+    ["a number", "count", 42, 'Set "count" to 42'],
+    ["a boolean", "enabled", true, 'Set "enabled" to true'],
+  ])("leaves a non-sensitive key with %s value alone", (_label, key, rawValue, preview) => {
+    const payload = mmkvDisplay({
+      name: "MMKV",
+      value: { key, value: rawValue },
+      preview,
+      important: true,
+    })
+
+    expect(payload.value).toEqual({ key, value: rawValue })
+    expect(payload.preview).toBe(preview)
+  })
+
+  test("a whole-command statePathPattern on payload.preview still wins", () => {
+    const redactorWithPath = createRedactor(mockServer(), {
+      ...DEFAULT_SERVER_CONFIG,
+      defaults: { ...DEFAULT_SERVER_CONFIG.defaults, statePathPatterns: ["payload.preview"] },
+    })
+    const payload = redactorWithPath.redactCommand({
+      type: "display",
+      payload: {
+        name: "MMKV",
+        value: { key: "theme", value: "dark" },
+        preview: 'Set "theme" to dark',
+      },
+    } as any).payload as any
+
+    expect(payload.preview).toBe(REDACTED)
+  })
+
+  test.each([["value"], ["value.value"]])(
+    "statePathPatterns %s masks the value inside the preview too",
+    (pattern) => {
+      const redactorWithPath = createRedactor(mockServer(), {
+        ...DEFAULT_SERVER_CONFIG,
+        defaults: { ...DEFAULT_SERVER_CONFIG.defaults, statePathPatterns: [pattern] },
+      })
+      const payload = redactorWithPath.redactCommand({
+        type: "display",
+        payload: {
+          name: "MMKV",
+          value: { key: "theme", value: "dark" },
+          preview: 'Set "theme" to dark',
+        },
+      } as any).payload as any
+
+      expect(payload.preview).toBe('Set "theme" to [REDACTED]')
+    }
+  )
+
+  test("leaves a non-MMKV display event alone", () => {
+    const payload = mmkvDisplay({
+      name: "CUSTOM",
+      value: { key: "auth_password", value: "hunter2" },
+      preview: 'Set "auth_password" to hunter2',
+      important: true,
+    })
+
+    expect(payload.value).toEqual({ key: "auth_password", value: "hunter2" })
+    expect(payload.preview).toBe('Set "auth_password" to hunter2')
+  })
+})

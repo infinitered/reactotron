@@ -428,14 +428,24 @@ export function createRedactor(
               parsed
             )
           )
+        } else if (cmd.type === "display") {
+          redactMmkvDisplay(payload, redactedPayload, parsed)
         }
       }
 
       // A rule can also be written against the whole command, such as "payload.message.pin".
-      return mergeMasks(
-        { ...cmd, diff: redactDiff(cmd.diff, parsed), payload: redactedPayload },
-        redactWithParsed(cmd, parsed)
-      ) as Command
+      // `redactWithParsed(cmd, parsed)` is the base so whole-command patterns still apply; the
+      // payload/diff redactions merge over it so partial string masks are not overwritten.
+      const redactedCmd = redactWithParsed(cmd, parsed)
+      if (!isObject(redactedCmd)) return redactedCmd as Command
+      const result: Record<string, unknown> = { ...redactedCmd }
+      if ("diff" in redactedCmd) {
+        result.diff = mergeMasks(redactedCmd.diff, redactDiff(cmd.diff, parsed))
+      }
+      if ("payload" in redactedCmd) {
+        result.payload = mergeMasks(redactedCmd.payload, redactedPayload)
+      }
+      return result as unknown as Command
     },
   }
 }
@@ -846,6 +856,61 @@ function storageKeyIsSensitive(storageKey: string, sensitiveKeysLower: Set<strin
     if (keyLower.includes(sensitive)) return true
   }
   return false
+}
+
+/**
+ * Redact MMKV `display` events. The storage key sits in `payload.value.key`
+ * rather than an object field name, and `payload.preview` embeds the value as
+ * text, so the plain deep-walk cannot reach either one.
+ */
+function redactMmkvDisplay(
+  payload: Record<string, any>,
+  redactedPayload: Record<string, any>,
+  parsed: ParsedRules
+): void {
+  if (
+    payload.name !== "MMKV" ||
+    !isObject(payload.value) ||
+    typeof payload.value.key !== "string"
+  ) {
+    return
+  }
+
+  const key = payload.value.key
+  const hasValue = "value" in payload.value && payload.value.value !== undefined
+  const isSensitiveKey = storageKeyIsSensitive(key, parsed.sensitiveKeysLower)
+  const setPrefix = `Set "${key}" to `
+  const safePrefix = `Set "${redactStringValue(key, makeContext(parsed))}" to `
+
+  if (isSensitiveKey && hasValue && isObject(redactedPayload.value)) {
+    redactedPayload.value = { ...redactedPayload.value, value: REDACTED }
+  }
+
+  if (typeof payload.preview === "string" && redactedPayload.preview !== REDACTED) {
+    if (payload.preview.startsWith(setPrefix)) {
+      if (
+        isSensitiveKey ||
+        redactedPayload.value === REDACTED ||
+        (isObject(redactedPayload.value) && redactedPayload.value.value === REDACTED)
+      ) {
+        redactedPayload.preview = `${safePrefix}${REDACTED}`
+      } else {
+        const redactedSuffix = redactStringValue(
+          payload.preview.slice(setPrefix.length),
+          makeContext(parsed)
+        )
+        redactedPayload.preview = `${safePrefix}${redactedSuffix}`
+      }
+    } else if (
+      isSensitiveKey &&
+      hasValue &&
+      payload.preview !== `Deleted "${key}"` &&
+      payload.preview !== `Updated "${key}" (non-string value)`
+    ) {
+      // An unrecognized preview on a sensitive key may carry the value; fail closed.
+      redactedPayload.preview = REDACTED
+    }
+  }
 }
 
 /**
