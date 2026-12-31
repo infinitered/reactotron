@@ -23698,6 +23698,7 @@ __metadata:
     "@types/lodash.camelcase": "npm:^4.3.7"
     "@types/node": "npm:^18.18.8"
     "@types/ramda": "npm:^0.28.0"
+    "@types/ws": "npm:^8.5.8"
     "@typescript-eslint/eslint-plugin": "npm:^6.7.5"
     "@typescript-eslint/parser": "npm:^6.7.5"
     babel-eslint: "npm:^10.1.0"
@@ -23721,6 +23722,7 @@ __metadata:
     reactotron-core-client: "workspace:*"
     ts-jest: "npm:^29.1.1"
     typescript: "npm:^4.9.5"
+    ws: "npm:^8.14.2"
   peerDependencies:
     mobx: ^3.4.1 || ^4.1.0 || >6.0.0
     mobx-state-tree: ^1.4.0 || ^2.0.2 || >3.0.0

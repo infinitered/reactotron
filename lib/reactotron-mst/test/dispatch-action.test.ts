@@ -21,6 +21,24 @@ describe("dispatch-action", () => {
     expect(user.age).toEqual(900)
   })
 
+  it("applies all actions in order", () => {
+    const { track, plugin, reactotron } = createMstPlugin()
+    const user = TestUserModel.create()
+    const actions: ISerializedActionCall[] = [
+      { name: "setAge", path: "", args: [42] },
+      { name: "setAge", path: "", args: [900] },
+    ]
+    track(user)
+    plugin.onCommand({
+      ...commandMetadataFixture,
+      type: "state.action.dispatch",
+      payload: { action: actions },
+    })
+
+    expect(reactotron.send.mock.calls.map(([, payload]) => payload.action)).toEqual(actions)
+    expect(user.age).toEqual(900)
+  })
+
   it("won't die if we're not tracking nodes", () => {
     const { plugin } = createMstPlugin()
     const action = createAction({ name: "setAge", path: "", args: [] })
@@ -35,5 +53,24 @@ describe("dispatch-action", () => {
     track(user)
 
     expect(() => plugin.onCommand(action)).not.toThrow()
+  })
+
+  it.each([
+    ["a null action", null],
+    ["an array containing null", [null]],
+    ["an array with a valid action and null", [{ name: "setAge", path: "", args: [900] }, null]],
+  ])("won't die on %s", (_label, action) => {
+    const { track, plugin } = createMstPlugin()
+    const user = TestUserModel.create()
+    track(user)
+
+    expect(() =>
+      plugin.onCommand({
+        ...commandMetadataFixture,
+        type: "state.action.dispatch",
+        payload: { action },
+      })
+    ).not.toThrow()
+    expect(user.age).toEqual(100)
   })
 })
