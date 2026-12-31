@@ -33,7 +33,7 @@ function formatSetValue(value: SetValue) {
   return value
 }
 
-// Only patch writable methods. Assigning through an inherited setter can
+// Only patch data properties. Assigning through an inherited setter can
 // change its backing state even when deleting the wrapper succeeds.
 function wrapSet(storage: MMKV, wrap: (original: MMKV["set"]) => MMKV["set"]) {
   try {
@@ -44,10 +44,16 @@ function wrapSet(storage: MMKV, wrap: (original: MMKV["set"]) => MMKV["set"]) {
         owner = Object.getPrototypeOf(owner)
         continue
       }
-      if (!descriptor.writable || typeof descriptor.value !== "function") break
+      if (typeof descriptor.value !== "function") break
+      if (owner === storage && !descriptor.writable) break
 
       const wrapped = wrap(descriptor.value)
-      storage.set = wrapped
+      if (owner === storage) {
+        storage.set = wrapped
+      } else {
+        // Nitro defines read-only prototype methods that assignment can't shadow.
+        Object.defineProperty(storage, "set", { ...descriptor, value: wrapped, configurable: true })
+      }
       return () => {
         try {
           if (Object.getOwnPropertyDescriptor(storage, "set")?.value !== wrapped) return

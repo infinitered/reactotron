@@ -227,6 +227,38 @@ describe("reactotron-react-native-mmkv", () => {
   })
 
   describe("frozen / non-writable storage", () => {
+    it("preserves typed writes with Nitro's read-only prototype method", () => {
+      const prototype = Object.create(MockMMKV.prototype, {
+        set: { value: storage.set, writable: false, enumerable: true },
+      })
+      Object.setPrototypeOf(storage, prototype)
+      const { plugin, reactotron } = createPlugin(storage)
+
+      plugin.onConnect()
+      storage.set("count", 42)
+      storage.set("enabled", false)
+      storage.set("blob", new ArrayBuffer(3))
+      plugin.onDisconnect()
+
+      expect(reactotron.display.mock.calls.map(([event]) => event.value)).toStrictEqual([
+        { key: "count", value: 42 },
+        { key: "enabled", value: false },
+        { key: "blob", value: "<ArrayBuffer (3 bytes)>" },
+      ])
+      expect(Object.getOwnPropertyDescriptor(storage, "set")).toBeUndefined()
+      expect(storage.set).toBe(MockMMKV.prototype.set)
+    })
+
+    it("leaves a read-only own method intact", () => {
+      Object.defineProperty(storage, "set", { value: storage.set, configurable: true })
+      const { plugin, reactotron } = createPlugin(storage)
+      plugin.onConnect()
+      expect(storage.set).toBe(MockMMKV.prototype.set)
+      storage.set("theme", "dark")
+      expect(reactotron.display).toHaveBeenCalledTimes(1)
+      plugin.onDisconnect()
+    })
+
     it("leaves an inherited accessor intact", () => {
       const original = storage.set
       let method = original
