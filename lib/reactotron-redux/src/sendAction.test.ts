@@ -34,5 +34,17 @@ describe("sendAction", () => {
     )
   })
 
-  it.todo("should handle the type of an action being a symbol")
+  it("uses the symbol description as the name and keeps the original action", () => {
+    const send = jest.fn()
+    const sendAction = createSendAction({ ...defaultReactotronMock, send })
+    const action = { type: Symbol("increment") }
+
+    sendAction(action, 10)
+
+    expect(send).toHaveBeenCalledWith(
+      "state.action.complete",
+      { name: "increment", action, ms: 10 },
+      false
+    )
+  })
 })
