@@ -51,12 +51,12 @@
     "@babel/preset-typescript": "^7.23.2",
     "@types/jest": "^29.5.7",
     "@types/node": "^18.18.8",
-    "@typescript-eslint/eslint-plugin": "^6.7.5",
-    "@typescript-eslint/parser": "^6.7.5",
-    "@typescript-eslint/utils": "^6.14.0",
+    "@typescript-eslint/eslint-plugin": "^8.79.0",
+    "@typescript-eslint/parser": "^8.79.0",
+    "@typescript-eslint/utils": "^8.79.0",
     "babel-eslint": "^10.1.0",
     "babel-jest": "^29.7.0",
-    "eslint": "^8.53.0",
+    "eslint": "^8.57.1",
     "eslint-config-prettier": "^9.0.0",
     "eslint-config-standard": "^17.1.0",
     "eslint-plugin-import": "^2.29.0",
@@ -71,7 +71,7 @@
     "reactotron-core-client": "workspace:*",
     "testdouble": "^3.20.0",
     "ts-jest": "^29.1.1",
-    "typescript": "^4.9.5"
+    "typescript": "^5.9.3"
   },
   "eslintConfig": {
     "root": false,

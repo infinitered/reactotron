@@ -1,6 +1,8 @@
 import { ESLintUtils } from "@typescript-eslint/utils"
 
-const createRule = ESLintUtils.RuleCreator(() => `reactotron/no-tron-in-production`)
+const createRule = ESLintUtils.RuleCreator<{ recommended: "strict" }>(
+  () => `reactotron/no-tron-in-production`
+)
 
 /**
  * Enforces `if (__DEV__)` around `console.tron` calls so they are not included in production.
