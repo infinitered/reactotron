@@ -295,7 +295,9 @@ jobs:
   build_app_windows:
     <<: *defaults
     docker:
-      - image: electronuserland/builder:22-wine-10.26
+      # The MSI target runs WiX, a .NET program, under Wine. This image ships .NET in its Wine prefix.
+      # The 22-wine images do not, and 22-wine-mono only adds Linux Mono, which Wine cannot use.
+      - image: electronuserland/builder:20-wine-07.24
     resource_class: large
     environment:
       BUILD_TARGET: windows
