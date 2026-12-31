@@ -69,7 +69,10 @@ const trackGlobalErrors = (options?: TrackGlobalErrorsOptions) => (reactotron: R
   const config = Object.assign({}, PLUGIN_DEFAULTS, options || {})
 
   // manually fire an error
-  function reportError(error: Parameters<typeof LogBox.addException>[0]) {
+  function reportError(error: {
+    message: string
+    stack?: string | unknown[] | { message: string; entries: readonly unknown[] }
+  }) {
     try {
       if (!parseErrorStack) {
         const parseErrorStackModule = require("react-native/Libraries/Core/Devtools/parseErrorStack")

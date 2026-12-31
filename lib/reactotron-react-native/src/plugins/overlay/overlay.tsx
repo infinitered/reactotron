@@ -56,13 +56,7 @@ interface Props {
 interface State {
   opacity: AnimatableNumericValue
   uri: string
-  justifyContent:
-    | "flex-start"
-    | "flex-end"
-    | "center"
-    | "space-between"
-    | "space-around"
-    | "space-evenly"
+  justifyContent: ViewStyle["justifyContent"]
   alignItems: FlexAlignType
   width?: number
   height?: number
@@ -97,7 +91,7 @@ class FullScreenOverlay extends Component<Props, State> {
     })
   }
 
-  createContainerStyle() {
+  createContainerStyle(): ViewStyle {
     const { opacity, justifyContent, alignItems } = this.state
     const { width, height } = Dimensions.get("window")
     const containerStyle = {

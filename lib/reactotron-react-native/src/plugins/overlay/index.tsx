@@ -2,6 +2,7 @@ import React from "react"
 import { View } from "react-native"
 import mitt from "mitt"
 import type { ReactotronCore, Plugin } from "reactotron-core-client"
+import type { Command } from "reactotron-core-contract"
 
 import FullScreenOverlay from "./overlay"
 
@@ -13,7 +14,7 @@ export default function OverlayCreator() {
       /**
        * Fires when any Reactotron message arrives.
        */
-      onCommand: (command) => {
+      onCommand: (command: Command) => {
         if (command.type !== "overlay") return
         // relay this payload on to the emitter
         emitter.emit("overlay", command.payload)
