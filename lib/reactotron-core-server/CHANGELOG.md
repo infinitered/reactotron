@@ -2,6 +2,13 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+### [4.1.2](https://github.com/infinitered/reactotron/compare/reactotron-core-server@4.1.1...reactotron-core-server@4.1.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* **reactotron-core-server:** stop throwing when an app reconnects with the same clientId ([#1641](https://github.com/infinitered/reactotron/issues/1641)) ([f1eb6f1](https://github.com/infinitered/reactotron/commit/f1eb6f1fd5806672024b36654ae2072ce7f170a1))
+
 ### [4.1.1](https://github.com/infinitered/reactotron/compare/reactotron-core-server@4.1.0...reactotron-core-server@4.1.1) (2026-12-30)
 
 
