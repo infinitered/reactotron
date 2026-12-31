@@ -53,7 +53,7 @@ To be consistent in the `jscutlery/semver` docs, we have defined semantic releas
 
 This can be run with `npx nx run <project>:version` (e.g. `npx nx run reactotron-app:version`).
 
-However, normally this will be run using `npx nx affected --target version --parallel=1 --base HEAD~1 --head HEAD`. The [affected](https://nx.dev/concepts/affected) command from `nx` will run the `version` task for the workspaces that have changed between the branches current commit and the last commit.
+However, normally this will be run using `yarn release:tags`, which runs `npx nx run-many --target version --parallel=1`. That runs the `version` task for every workspace, and each one only releases if it has releasable commits since its own last tag. Don't limit it to the projects `nx affected` finds in the last commit, because a push of several commits would skip releases.\n\nThe `version` target runs a workspace's dependencies first (`dependsOn` in `nx.json`), so a library never publishes pointing at a dependency's previous version.
 
 ## `jscutlery/semver`
 
