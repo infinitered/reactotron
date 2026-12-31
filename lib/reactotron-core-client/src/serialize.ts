@@ -153,10 +153,11 @@ function serialize(source: any, proxyHack = false) {
     // If we have an iterator but are not an array (because arrays are easily seralizeable already)...
     if (iterable) {
       // An iterator returns itself here, and reading it would take its items away from the app
-      if (value[Symbol.iterator]() === value) return ITERATOR
+      const iterator = value[Symbol.iterator]()
+      if (iterator === value) return ITERATOR
 
-      // Convert to an array!
-      const array = Array.from(value)
+      // Convert to an array! Reuse the iterator, because asking for another can skip items
+      const array = Array.from({ [Symbol.iterator]: () => iterator })
       originals.set(array, value)
       return array
     }

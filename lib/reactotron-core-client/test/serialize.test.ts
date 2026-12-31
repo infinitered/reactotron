@@ -205,3 +205,11 @@ test("leaves iterators unread for the app that logged them", () => {
   expect(Array.from(generator)).toEqual([1, 2])
   expect(Array.from(entries)).toEqual([["key", "value"]])
 })
+
+test("asks an iterable for its items only once", () => {
+  const batches = [["first"], ["second"]]
+  const queue = { [Symbol.iterator]: () => batches.shift()!.values() }
+
+  expect(serialize({ queue })).toBe(`{"queue":["first"]}`)
+  expect(batches).toEqual([["second"]])
+})
