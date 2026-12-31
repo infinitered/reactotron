@@ -89,7 +89,7 @@ export default class Server {
   connectionId = 0
 
   /**
-   * The list of subscribed state paths that was set most recently. Apps we haven't seen get this.
+   * The subscribed state paths for all apps. Apps we haven't seen get this.
    */
   subscriptions: string[] = []
 
@@ -403,17 +403,51 @@ export default class Server {
     // Remember what was asked for, so apps get the same list when they reconnect. What they report
     // back can't be used: wildcards come back expanded, and an empty list isn't reported at all.
     if (type === "state.values.subscribe" && Array.isArray(payload?.paths)) {
-      // the complete state is stored as an empty path
-      this.subscriptions = payload.paths.map((path: string) => (path === "*" ? "" : path))
-
-      const clientIds = clientId ? [clientId] : Array.from(this.clientSubscriptions.keys())
-      clientIds.forEach((id) => this.clientSubscriptions.set(id, this.subscriptions))
+      this.rememberSubscriptions(payload.paths, clientId)
     }
 
     this.wss.clients.forEach((client: ClientSocket) => {
       if (client.readyState === WebSocket.OPEN && (!clientId || client.clientId === clientId)) {
         client.send(JSON.stringify({ type, payload }))
       }
+    })
+  }
+
+  private rememberSubscriptions(requested: string[], clientId?: string) {
+    // the complete state is stored as an empty path
+    const paths = requested.map((path) => (path === "*" ? "" : path))
+
+    if (clientId) {
+      this.clientSubscriptions.set(clientId, paths)
+
+      // With only one app around, its list is the list for all apps. That keeps it across reloads
+      // for apps that don't save their client ID.
+      const hasOtherApps = Array.from(this.wss.clients).some(
+        (client: ClientSocket) =>
+          client.readyState === WebSocket.OPEN && client.clientId && client.clientId !== clientId
+      )
+      if (!hasOtherApps) this.subscriptions = paths
+    } else {
+      this.subscriptions = paths
+      Array.from(this.clientSubscriptions.keys()).forEach((id) =>
+        this.clientSubscriptions.set(id, paths)
+      )
+    }
+  }
+
+  /**
+   * Changes the list for all apps and each app's own list, then sends each app its list.
+   */
+  private changeSubscriptions(change: (paths: string[]) => string[]) {
+    this.subscriptions = change(this.subscriptions)
+    this.clientSubscriptions.forEach((paths, clientId) => {
+      const next = change(paths)
+      this.clientSubscriptions.set(clientId, next)
+      this.wss.clients.forEach((client: ClientSocket) => {
+        if (client.readyState === WebSocket.OPEN && client.clientId === clientId) {
+          client.send(JSON.stringify({ type: "state.values.subscribe", payload: { paths: next } }))
+        }
+      })
     })
   }
 
@@ -428,20 +462,10 @@ export default class Server {
    * Subscribe to a path in the client's state.
    */
   stateValuesSubscribe(path: string) {
-    // prevent duplicates
-    if (includes(path, this.subscriptions)) {
-      return
-    }
-
     // monitor the complete state when * (star selector) is entered
-    if (equals(path, "*")) {
-      this.subscriptions.push("")
-    } else {
-      this.subscriptions.push(path)
-    }
+    const stored = equals(path, "*") ? "" : path
 
-    // subscribe
-    this.stateValuesSendSubscriptions()
+    this.changeSubscriptions((paths) => (includes(stored, paths) ? paths : [...paths, stored]))
   }
 
   /**
@@ -451,13 +475,7 @@ export default class Server {
     // the complete state is stored as an empty path
     const stored = equals(path, "*") ? "" : path
 
-    // if it doesn't exist, jet
-    if (!includes(stored, this.subscriptions)) {
-      return
-    }
-
-    this.subscriptions = without([stored], this.subscriptions)
-    this.stateValuesSendSubscriptions()
+    this.changeSubscriptions((paths) => without([stored], paths))
   }
 
   /**
