@@ -12,16 +12,25 @@ import _LogBox, {
   type LogBoxStatic as LogBoxStaticPublic,
   // eslint-disable-next-line import/default, import/namespace
 } from "react-native/Libraries/LogBox/LogBox"
-// eslint-disable-next-line import/namespace
-import type { ExtendedExceptionData } from "react-native/Libraries/LogBox/Data/parseLogBoxLog"
 import type { SymbolicateStackTraceFn } from "../helpers/symbolicateStackTrace"
 import type { ParseErrorStackFn } from "../helpers/parseErrorStack"
+
+/**
+ * The parts of React Native's `ExtendedExceptionData` that we read. Importing that type isn't an
+ * option, because its module only has Flow types. A plain `Error` can be reported too.
+ *
+ * @see https://github.com/facebook/react-native/blob/v0.72.1/packages/react-native/Libraries/LogBox/Data/parseLogBoxLog.js
+ */
+export interface ReportableError {
+  message: string
+  stack?: string | unknown[] | { message: string; entries: readonly unknown[] }
+}
 
 interface LogBoxStaticPrivate extends LogBoxStaticPublic {
   /**
    * @see https://github.com/facebook/react-native/blob/v0.72.1/packages/react-native/Libraries/LogBox/LogBox.js#L29
    */
-  addException: (error: ExtendedExceptionData) => void
+  addException: (error: ReportableError) => void
 }
 
 const LogBox = _LogBox as unknown as LogBoxStaticPrivate
@@ -69,10 +78,9 @@ const trackGlobalErrors = (options?: TrackGlobalErrorsOptions) => (reactotron: R
   const config = Object.assign({}, PLUGIN_DEFAULTS, options || {})
 
   // manually fire an error
-  function reportError(error: {
-    message: string
-    stack?: string | unknown[] | { message: string; entries: readonly unknown[] }
-  }) {
+  // `unknown` so a caught value can be passed straight in
+  function reportError(error: unknown) {
+    const reportable = error as ReportableError
     try {
       if (!parseErrorStack) {
         const parseErrorStackModule = require("react-native/Libraries/Core/Devtools/parseErrorStack")
@@ -131,7 +139,7 @@ const trackGlobalErrors = (options?: TrackGlobalErrorsOptions) => (reactotron: R
 
     try {
       // parseErrorStack arg type is wrong, it's expecting an array, a string, or a hermes error data, https://github.com/facebook/react-native/blob/v0.72.1/packages/react-native/Libraries/Core/Devtools/parseErrorStack.js#L41
-      parsedStacktrace = parseErrorStack(error.stack)
+      parsedStacktrace = parseErrorStack(reportable.stack)
     } catch (e) {
       client.error("Unable to parse stack trace from error object", [])
       client.debug(objectifyError(e))
@@ -149,7 +157,7 @@ const trackGlobalErrors = (options?: TrackGlobalErrorsOptions) => (reactotron: R
         if (config.veto) {
           prettyStackFrames = prettyStackFrames.filter((frame) => config?.veto(frame))
         }
-        client.error(error.message, prettyStackFrames) // TODO: Fix this.
+        client.error(reportable.message, prettyStackFrames) // TODO: Fix this.
       })
       .catch((e) => {
         client.error("Unable to symbolicate stack trace from error object", [])

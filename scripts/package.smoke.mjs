@@ -9,6 +9,7 @@
 import "zx/globals"
 import { fileURLToPath } from "url"
 import { getPort } from "get-port-please"
+import ts from "typescript"
 import { getWorkspaceList } from "./tools/workspace.mjs"
 $.verbose = false
 
@@ -130,24 +131,54 @@ await check("the reactotron-core-server command runs", () => {
 })
 
 await check("the published types compile in a consuming project", async () => {
-  const imports = packages
-    .filter(({ packageJson }) => packageJson.types)
-    .map(({ name }, index) => `import * as package${index} from "${name}"`)
+  const typedPackages = packages.filter(({ packageJson }) => packageJson.types)
+  const imports = typedPackages.map(
+    ({ name }, index) => `import * as package${index} from "${name}"`
+  )
   const uses = imports.map((_, index) => `export const use${index} = package${index}`)
-  await fs.writeFile(path.join(SMOKE_DIR, "consumer.ts"), [...imports, ...uses].join("\n"))
-  await fs.writeJson(path.join(SMOKE_DIR, "tsconfig.json"), {
-    compilerOptions: {
-      module: "es2020",
-      moduleResolution: "bundler",
-      target: "es2020",
-      strict: true,
-      noEmit: true,
-      skipLibCheck: true,
-      esModuleInterop: true,
-    },
-    files: ["consumer.ts"],
+  // TypeScript reports real paths, so compare against those
+  const smokeDir = await fs.realpath(SMOKE_DIR)
+  const consumer = path.join(smokeDir, "consumer.ts")
+  await fs.writeFile(consumer, [...imports, ...uses].join("\n"))
+  const program = ts.createProgram([consumer], {
+    module: ts.ModuleKind.ES2020,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    target: ts.ScriptTarget.ES2020,
+    strict: true,
+    noEmit: true,
+    esModuleInterop: true,
   })
-  await $`${path.join(ROOT_DIR, "node_modules", ".bin", "tsc")} -p tsconfig.json`
+
+  // Third-party types have errors of their own, so only check the consumer and our packages.
+  // Filtering the output of `tsc` isn't safe: one syntax error anywhere makes it skip type errors.
+  const installPaths = packages.map(({ name }) => path.join(smokeDir, "node_modules", name, "/"))
+  const ownFiles = program
+    .getSourceFiles()
+    .filter(({ fileName }) => [consumer, ...installPaths].some((own) => fileName.startsWith(own)))
+  for (const { name, packageJson } of typedPackages) {
+    const entry = path.join(smokeDir, "node_modules", name, packageJson.types)
+    if (!ownFiles.some(({ fileName }) => fileName === entry)) {
+      throw new Error(`${entry} was not checked`)
+    }
+  }
+
+  const diagnostics = [
+    ...program.getOptionsDiagnostics(),
+    ...program.getGlobalDiagnostics(),
+    ...ownFiles.flatMap((file) => [
+      ...program.getSyntacticDiagnostics(file),
+      ...program.getSemanticDiagnostics(file),
+    ]),
+  ]
+  if (diagnostics.length > 0) {
+    throw new Error(
+      ts.formatDiagnostics(diagnostics, {
+        getCanonicalFileName: (fileName) => fileName,
+        getCurrentDirectory: () => smokeDir,
+        getNewLine: () => "\n",
+      })
+    )
+  }
 })
 
 if (failures.length > 0) {
