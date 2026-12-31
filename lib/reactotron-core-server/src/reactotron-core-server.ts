@@ -294,9 +294,9 @@ export default class Server {
               (c) => (c as any).clientId === connectionClientId
             )
 
+            // Leave the old socket open. Closing it silences a client that called `connect()` twice,
+            // and loops forever in apps that reconnect from `onDisconnect`.
             for (let i = 0; i < currentClientConnections.length; i++) {
-              setTimeout(currentClientConnections[i].close, 500) // Defer this for a small amount of time because reasons.
-
               const severingConnection = find(
                 propEq("clientId", connectionClientId),
                 this.connections
