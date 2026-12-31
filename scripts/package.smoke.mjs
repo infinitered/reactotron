@@ -7,11 +7,12 @@
  * Run `yarn build` first.
  */
 import "zx/globals"
+import { fileURLToPath } from "url"
 import { getPort } from "get-port-please"
 import { getWorkspaceList } from "./tools/workspace.mjs"
 $.verbose = false
 
-const ROOT_DIR = path.join(path.dirname(new URL(import.meta.url).pathname), "..")
+const ROOT_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..")
 // Inside the repo, so that third-party dependencies still resolve from the root node_modules
 const SMOKE_DIR = path.join(ROOT_DIR, "node_modules", ".cache", "package-smoke")
 const MODULES_DIR = path.join(SMOKE_DIR, "node_modules")
@@ -40,7 +41,12 @@ for (const { name, location } of await getWorkspaceList()) {
   await fs.mkdirp(installPath)
   await $`tar -xzf ${tarball} -C ${installPath} --strip-components=1`
 
-  // Borrow the dependencies that aren't hoisted to the root
+  packages.push({ name, workspacePath, installPath, packageJson })
+}
+
+// Borrow the dependencies that aren't hoisted to the root. Every package must be extracted first,
+// or a tarball could be extracted through a link to its workspace and overwrite the checkout.
+for (const { workspacePath, packageJson } of packages) {
   const { dependencies, peerDependencies } = packageJson
   for (const dependency of Object.keys({ ...dependencies, ...peerDependencies })) {
     const installed = path.join(workspacePath, "node_modules", dependency)
@@ -49,8 +55,6 @@ for (const { name, location } of await getWorkspaceList()) {
       await fs.ensureSymlink(installed, link)
     }
   }
-
-  packages.push({ name, installPath, packageJson })
 }
 
 const failures = []
