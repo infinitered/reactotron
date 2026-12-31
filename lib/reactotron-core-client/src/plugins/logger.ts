@@ -26,9 +26,9 @@ export default logger
 
 export type LoggerPlugin = ReturnType<typeof logger>
 
-export const hasLoggerPlugin = (
-  reactotron: ReactotronCore
-): reactotron is ReactotronCore & InferFeatures<ReactotronCore, ReturnType<typeof logger>> => {
+export const hasLoggerPlugin = <Client extends ReactotronCore>(
+  reactotron: Client
+): reactotron is Client & InferFeatures<ReactotronCore, LoggerPlugin> => {
   return (
     reactotron &&
     "log" in reactotron &&
@@ -44,10 +44,9 @@ export const hasLoggerPlugin = (
   )
 }
 
-export const assertHasLoggerPlugin = (
-  reactotron: ReactotronCore
-): asserts reactotron is ReactotronCore &
-  InferFeatures<ReactotronCore, ReturnType<typeof logger>> => {
+export const assertHasLoggerPlugin = <Client extends ReactotronCore>(
+  reactotron: Client
+): asserts reactotron is Client & InferFeatures<ReactotronCore, LoggerPlugin> => {
   if (!hasLoggerPlugin(reactotron)) {
     throw new Error(
       "This Reactotron client has not had the logger plugin applied to it. Make sure that you add `use(logger())` before adding this plugin."

@@ -108,7 +108,7 @@ export interface ReactotronCore {
   configure: (
     options: ClientOptions<this>
   ) => ClientOptions<this>["plugins"] extends PluginCreator<this>[]
-    ? this & InferFeaturesFromPlugins<this, ClientOptions<this>["plugins"]>
+    ? this & InferFeaturesFromPlugins<this, NonNullable<ClientOptions<this>["plugins"]>>
     : this
 
   use: <P extends PluginCreator<this>>(pluginCreator: P) => this & InferFeaturesFromPlugin<this, P>
@@ -241,7 +241,7 @@ export class ReactotronImpl
   configure(
     options: ClientOptions<this>
   ): ClientOptions<this>["plugins"] extends PluginCreator<this>[]
-    ? this & InferFeaturesFromPlugins<this, ClientOptions<this>["plugins"]>
+    ? this & InferFeaturesFromPlugins<this, NonNullable<ClientOptions<this>["plugins"]>>
     : this {
     // options get merged & validated before getting set
     const newOptions = Object.assign(
