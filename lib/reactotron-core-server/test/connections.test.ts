@@ -40,7 +40,12 @@ test("replaces the connection but keeps the old socket open when a clientId conn
     const established = new Promise<{ id: number }>((resolve) =>
       server.on("connectionEstablished", resolve as any)
     )
-    socket.send(JSON.stringify({ type: "client.intro", payload: { clientId: "same-client" } }))
+    socket.send(
+      JSON.stringify({
+        type: "client.intro",
+        payload: { clientId: "same-client", replaysCustomCommands: true },
+      })
+    )
     return { socket, id: (await established).id }
   }
 
@@ -89,6 +94,38 @@ test("replaces the connection but keeps the old socket open when a clientId conn
     ])
 
     expect(onDisconnect).not.toHaveBeenCalled()
+  } finally {
+    first.socket.terminate()
+    second.socket.terminate()
+  }
+})
+
+test("keeps custom commands when a client that doesn't replay them connects again", async () => {
+  const connect = async () => {
+    const socket = new WebSocket(`ws://localhost:${port}`)
+    await new Promise((resolve) => socket.on("open", resolve))
+    const established = new Promise<{ id: number }>((resolve) =>
+      server.on("connectionEstablished", resolve as any)
+    )
+    socket.send(JSON.stringify({ type: "client.intro", payload: { clientId: "same-client" } }))
+    return { socket, id: (await established).id }
+  }
+
+  server.start()
+
+  const first = await connect()
+  const registered = new Promise((resolve) => server.on("command", resolve as any))
+  first.socket.send(
+    JSON.stringify({ type: "customCommand.register", payload: { id: 1, command: "reload" } })
+  )
+  await registered
+  const second = await connect()
+  try {
+    expect(first.socket.readyState).toBe(WebSocket.OPEN)
+    expect(server.connections.map(({ id }) => id)).toEqual([second.id])
+    expect(server.customCommands.get("same-client")).toMatchObject([
+      { id: 1, command: "reload", connectionId: first.id },
+    ])
   } finally {
     first.socket.terminate()
     second.socket.terminate()

@@ -58,6 +58,7 @@ test("sends what was queued in order, after the intro", async () => {
   log(client, 3, 10)
 
   expect(sockets[0].messages[0].type).toBe("client.intro")
+  expect(sockets[0].messages[0].payload.replaysCustomCommands).toBe(true)
   expect(loggedIds(sockets[0])).toEqual([1, 2, 3])
   expect(warnings(sockets[0])).toEqual([])
   expect(client.sendQueue).toEqual([])

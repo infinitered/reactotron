@@ -317,6 +317,7 @@ export class ReactotronImpl
           ...client,
           name: name!,
           clientId,
+          replaysCustomCommands: true,
           reactotronCoreClientVersion: "REACTOTRON_CORE_CLIENT_VERSION",
           ...(mcpRedaction ? { mcpRedaction } : {}),
         })
