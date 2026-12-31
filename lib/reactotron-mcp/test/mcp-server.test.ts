@@ -47,7 +47,8 @@ function parseSSE(body: string): any {
 function connectMockApp(
   relayPort: number,
   appName = "TestApp",
-  mcpRedaction?: McpRedactionConfig
+  mcpRedaction?: McpRedactionConfig,
+  replaysCustomCommands?: boolean
 ): Promise<WebSocket> {
   return new Promise((resolve) => {
     const ws = new WebSocket(`ws://localhost:${relayPort}`)
@@ -61,6 +62,7 @@ function connectMockApp(
             platformVersion: "17.0",
             clientId: `${appName}-ios-test`,
             mcpRedaction,
+            replaysCustomCommands,
           },
         })
       )
@@ -1281,6 +1283,49 @@ describe("custom commands and whole-payload rules", () => {
     const second = await connectMockApp(relayPort, "ArgsApp")
     try {
       expect((await listArgs(1))[0].placeholder).toBe("[REDACTED]")
+    } finally {
+      first.close()
+      second.close()
+    }
+  })
+
+  test("lists replayed commands once, under the new connection's rules", async () => {
+    const registerAll = async (app: WebSocket) => {
+      for (const [id, command] of [
+        [1, "first"],
+        [2, "second"],
+      ]) {
+        app.send(
+          JSON.stringify({
+            type: "customCommand.register",
+            payload: { id, command, title: "title-private", description: "description-private" },
+          })
+        )
+      }
+      await new Promise((r) => setTimeout(r, 100))
+    }
+
+    const first = await connectMockApp(
+      relayPort,
+      "ReplayApp",
+      { additionalRules: { sensitiveKeys: ["title"] } },
+      true
+    )
+    await registerAll(first)
+    const second = await connectMockApp(
+      relayPort,
+      "ReplayApp",
+      { additionalRules: { sensitiveKeys: ["description"] } },
+      true
+    )
+    try {
+      expect(first.readyState).toBe(WebSocket.OPEN)
+      await registerAll(second)
+      const { commands } = await callTool(1, "list_custom_commands", {})
+      expect(commands).toEqual([
+        { id: 1, command: "first", title: "title-private", description: "[REDACTED]" },
+        { id: 2, command: "second", title: "title-private", description: "[REDACTED]" },
+      ])
     } finally {
       first.close()
       second.close()

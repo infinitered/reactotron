@@ -302,6 +302,9 @@ export default class Server {
                 this.connections
               )
               if (severingConnection) {
+                if (payload.replaysCustomCommands === true) {
+                  this.customCommands.delete(connectionClientId)
+                }
                 this.connections = reject(
                   propEq("clientId", severingConnection.clientId),
                   this.connections

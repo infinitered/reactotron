@@ -155,6 +155,21 @@ type ReservedKeys = (typeof reservedFeatures)[number]
 const isReservedFeature = (value: string): value is ReservedKeys =>
   reservedFeatures.some((res) => res === value)
 
+/**
+ * How many characters of serialized messages we hold while we can't send them. An app can run for
+ * hours without Reactotron, so the queue has to stop growing at some point.
+ *
+ * OkHttp, which React Native uses on Android, closes a socket that has more than 16 MiB waiting to
+ * be sent. 5 million characters are at most 15 MB of UTF-8.
+ */
+const SEND_QUEUE_LIMIT = 5 * 1000 * 1000
+
+/**
+ * What we trim the queue to once it is over the limit. Leaving some room means that we don't have
+ * to trim it again on the next message.
+ */
+const SEND_QUEUE_TRIM_TO = 4.5 * 1000 * 1000
+
 function emptyPromise() {
   return Promise.resolve("")
 }
@@ -184,6 +199,16 @@ export class ReactotronImpl
    * Messages that need to be sent.
    */
   sendQueue: string[] = []
+
+  /**
+   * The number of characters in the send queue.
+   */
+  sendQueueSize = 0
+
+  /**
+   * How many messages we dropped from the send queue since the last time it was flushed.
+   */
+  droppedMessageCount = 0
 
   /**
    * Are we ready to start communicating?
@@ -292,16 +317,12 @@ export class ReactotronImpl
           ...client,
           name: name!,
           clientId,
+          replaysCustomCommands: true,
           reactotronCoreClientVersion: "REACTOTRON_CORE_CLIENT_VERSION",
           ...(mcpRedaction ? { mcpRedaction } : {}),
         })
 
-        // flush the send queue
-        while (this.sendQueue.length > 0) {
-          const h = this.sendQueue[0]
-          this.sendQueue = this.sendQueue.slice(1)
-          this.socket.send(h)
-        }
+        this.flushSendQueue()
       })
     }
 
@@ -403,17 +424,61 @@ export class ReactotronImpl
     const serializedMessage = serialize(fullMessage, this.options.proxyHack)
 
     if (this.isReady) {
-      // send this command
-      try {
-        this.socket.send(serializedMessage)
-      } catch {
-        this.isReady = false
-        console.log("An error occurred communicating with reactotron. Please reload your app")
-      }
-    } else {
-      // queue it up until we can connect
-      this.sendQueue.push(serializedMessage)
+      this.sendSerialized(serializedMessage)
+      return
     }
+
+    if (serializedMessage.length > SEND_QUEUE_LIMIT) {
+      this.droppedMessageCount += 1
+      return
+    }
+
+    this.sendQueue.push(serializedMessage)
+    this.sendQueueSize += serializedMessage.length
+    if (this.sendQueueSize > SEND_QUEUE_LIMIT) {
+      let dropped = 0
+      while (this.sendQueueSize > SEND_QUEUE_TRIM_TO && dropped < this.sendQueue.length - 1) {
+        this.sendQueueSize -= this.sendQueue[dropped].length
+        dropped += 1
+      }
+      this.sendQueue = this.sendQueue.slice(dropped)
+      this.droppedMessageCount += dropped
+    }
+  }
+
+  private sendSerialized(data: string) {
+    try {
+      this.socket.send(data)
+    } catch {
+      this.isReady = false
+      console.log("An error occurred communicating with reactotron. Please reload your app")
+    }
+  }
+
+  private flushSendQueue() {
+    if (!this.isReady) return
+
+    for (const command of this.customCommands) {
+      this.registerCustomCommand(command)
+      if (!this.isReady) return
+    }
+
+    const count = this.droppedMessageCount
+    if (count > 0) {
+      const message = `Dropped ${count} message${count === 1 ? "" : "s"}. The app sent more than Reactotron can hold while it isn't connected.`
+      this.send("log", { level: "warn", message }, true)
+      if (!this.isReady) return
+      this.droppedMessageCount = 0
+    }
+
+    let sent = 0
+    for (const data of this.sendQueue) {
+      this.sendSerialized(data)
+      if (!this.isReady) break
+      this.sendQueueSize -= data.length
+      sent += 1
+    }
+    this.sendQueue = this.sendQueue.slice(sent)
   }
 
   /**
@@ -530,6 +595,7 @@ export class ReactotronImpl
       existingCommands.forEach((command) => {
         this.customCommands = this.customCommands.filter((cc) => cc.id !== command.id)
 
+        if (!this.isReady) return
         this.send("customCommand.unregister", {
           id: command.id!,
           command: command.command,
@@ -571,22 +637,21 @@ export class ReactotronImpl
     // Add it to our array
     this.customCommands.push(customHandler)
 
-    this.send("customCommand.register", {
-      id: customHandler.id!,
-      command: customHandler.command,
-      title: customHandler.title,
-      description: customHandler.description,
-      args: customHandler.args,
-    })
+    if (this.isReady) this.registerCustomCommand(customHandler)
 
     return () => {
       this.customCommands = this.customCommands.filter((cc) => cc.id !== customHandler.id)
 
+      if (!this.isReady) return
       this.send("customCommand.unregister", {
         id: customHandler.id!,
         command: customHandler.command,
       })
     }
+  }
+
+  private registerCustomCommand({ id, command, title, description, args }: CustomCommand) {
+    this.send("customCommand.register", { id: id!, command, title, description, args })
   }
 }
 
