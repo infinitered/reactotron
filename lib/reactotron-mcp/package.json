@@ -46,6 +46,7 @@
     "reactotron-core-client": "workspace:*",
     "reactotron-core-contract": "workspace:*",
     "reactotron-core-server": "workspace:*",
+    "reactotron-react-native-mmkv": "workspace:*",
     "reactotron-redux": "workspace:*",
     "redux": "4.2.1",
     "rimraf": "5.0.5",

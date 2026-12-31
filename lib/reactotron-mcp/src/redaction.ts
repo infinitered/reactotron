@@ -432,10 +432,14 @@ export function createRedactor(
       }
 
       // A rule can also be written against the whole command, such as "payload.message.pin".
-      return mergeMasks(
+      const result = mergeMasks(
         { ...cmd, diff: redactDiff(cmd.diff, parsed), payload: redactedPayload },
         redactWithParsed(cmd, parsed)
       ) as Command
+      if (cmd.type === "display" && isObject(payload) && isObject(result.payload)) {
+        redactMmkvDisplay(payload, result.payload, parsed)
+      }
+      return result
     },
   }
 }
@@ -603,16 +607,25 @@ function redactObject(
   const result: Record<string, unknown> = {}
   const sensitiveKeysLower = ctx.parsed.sensitiveKeysLower
   const trackPaths = ctx.parsed.trackPaths
+  const lastSuffixes = new Map<string, number>()
 
   for (const [key, value] of Object.entries(obj)) {
+    const maskedKey = ctx.jsonStringDepth ? redactText(key, ctx.parsed) : key
+    let safeKey = maskedKey
+    if (maskedKey !== key) {
+      // Distinct keys can mask to the same name. A masked name must never overwrite another entry.
+      let suffix = lastSuffixes.get(maskedKey) ?? 1
+      while (safeKey in obj || safeKey in result) safeKey = `${maskedKey} (${++suffix})`
+      lastSuffixes.set(maskedKey, suffix)
+    }
     // Common case first — most keys aren't path-pattern matches.
     if (sensitiveKeysLower.has(key.toLowerCase())) {
-      result[key] = REDACTED
+      result[safeKey] = REDACTED
       continue
     }
 
     const childPath = trackPaths ? joinPath(currentPath, key) : ""
-    result[key] = trackPaths && matchesStatePath(childPath, ctx.parsed.statePathPatterns)
+    result[safeKey] = trackPaths && matchesStatePath(childPath, ctx.parsed.statePathPatterns)
       ? REDACTED
       : redactValue(value, ctx, childPath)
   }
@@ -622,28 +635,31 @@ function redactObject(
 }
 
 function redactStringValue(value: string, ctx: RedactionContext): string {
-  const { sensitiveKeysLower, valueRegexes, trackPaths } = ctx.parsed
-
   // Detect JSON strings and redact their contents by parsing → redacting → re-stringifying.
   // Guarded by depth limit (nested JSON.stringify layers) and size limit (avoid parsing huge strings).
   const trimmed = value.trim()
-  if ((trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"))) {
-    if (value.length > MAX_JSON_PARSE_LENGTH) {
-      // Key and path rules cannot check it, so none of it can be shown.
-      if ((sensitiveKeysLower.size > 0 || trackPaths) && JSON_START_RE.test(trimmed)) return REDACTED
-    } else if (ctx.jsonStringDepth < MAX_JSON_STRING_DEPTH) {
-      try {
-        const parsed = JSON.parse(value)
-        if (typeof parsed === "object" && parsed !== null) {
-          const innerCtx = makeContext(ctx.parsed, ctx.jsonStringDepth + 1)
-          return JSON.stringify(redactValue(parsed, innerCtx, ""))
-        }
-      } catch {
-        // Not valid JSON — fall through to other redaction strategies
-      }
+  if (
+    value.length <= MAX_JSON_PARSE_LENGTH &&
+    ctx.jsonStringDepth < MAX_JSON_STRING_DEPTH &&
+    ((trimmed.startsWith("{") && trimmed.endsWith("}")) ||
+      (trimmed.startsWith("[") && trimmed.endsWith("]")))
+  ) {
+    try {
+      const parsed = JSON.parse(value)
+      const innerCtx = makeContext(ctx.parsed, ctx.jsonStringDepth + 1)
+      return JSON.stringify(redactValue(parsed, innerCtx, ""))
+    } catch {
+      // Truncated or deeply nested JSON can still contain sensitive fields.
     }
   }
 
+  if ((ctx.parsed.sensitiveKeysLower.size > 0 || ctx.parsed.trackPaths) && JSON_START_RE.test(trimmed)) {
+    return REDACTED
+  }
+  return redactText(value, ctx.parsed)
+}
+
+function redactText(value: string, { sensitiveKeysLower, valueRegexes }: ParsedRules): string {
   const paramRanges =
     sensitiveKeysLower.size > 0 && value.includes("=") ? findParamRanges(value, sensitiveKeysLower) : []
   let ranges = paramRanges.concat(findPatternRanges(value, valueRegexes))
@@ -846,6 +862,57 @@ function storageKeyIsSensitive(storageKey: string, sensitiveKeysLower: Set<strin
     if (keyLower.includes(sensitive)) return true
   }
   return false
+}
+
+/**
+ * Redact MMKV `display` events. The storage key sits in `payload.value.key`
+ * rather than an object field name, and `payload.preview` embeds the value as
+ * text, so the plain deep-walk cannot reach either one.
+ */
+function redactMmkvDisplay(
+  payload: Record<string, any>,
+  redactedPayload: Record<string, any>,
+  parsed: ParsedRules
+): void {
+  if (payload.name !== "MMKV") return
+
+  const { value: entry, preview } = payload
+  if (!isObject(entry) || typeof entry.key !== "string") {
+    if ("value" in payload) redactedPayload.value = REDACTED
+    if ("preview" in payload) redactedPayload.preview = REDACTED
+    return
+  }
+
+  const { key, value } = entry
+  const safeEntry = redactedPayload.value
+  if (
+    isObject(safeEntry) &&
+    value !== undefined &&
+    storageKeyIsSensitive(key, parsed.sensitiveKeysLower)
+  ) {
+    safeEntry.value = REDACTED
+  }
+
+  if (preview == null || redactedPayload.preview === REDACTED) return
+
+  // Only rebuild known previews from fields masked at both path roots.
+  const safeKey = isObject(safeEntry) ? safeEntry.key : REDACTED
+  let safePreview = REDACTED
+  if (preview === `Deleted "${key}"`) {
+    safePreview = `Deleted "${safeKey}"`
+  } else if (preview === `Updated "${key}" (non-string value)`) {
+    safePreview = `Updated "${safeKey}" (non-string value)`
+  } else if (typeof preview === "string" && preview.startsWith(`Set "${key}" to `)) {
+    const matchesValue =
+      value !== undefined && !isObject(value) && preview === `Set "${key}" to ${value}`
+    const safeValue = matchesValue && isObject(safeEntry) ? safeEntry.value : REDACTED
+    safePreview = `Set "${safeKey}" to ${safeValue}`
+  }
+
+  // A pattern can span the prefix and value. Never undo a mask on the full preview.
+  if (safePreview !== preview && safePreview !== redactedPayload.preview) {
+    redactedPayload.preview = redactedPayload.preview === preview ? safePreview : REDACTED
+  }
 }
 
 /**

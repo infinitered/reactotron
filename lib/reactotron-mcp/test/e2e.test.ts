@@ -2,12 +2,14 @@
  * App -> relay -> MCP server -> MCP client, over real sockets. The app is the
  * real client library with the Redux plugin and a real store, so nothing here
  * hand-writes the wire protocol (except AsyncStorage, which needs React Native).
+ * The MMKV plugin is real too, over an in-memory stand-in for the native storage.
  */
 import { Client as McpClient } from "@modelcontextprotocol/sdk/client/index.js"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
 import { getPort } from "get-port-please"
 import { createClient } from "reactotron-core-client"
 import { createServer } from "reactotron-core-server"
+import mmkvPlugin from "reactotron-react-native-mmkv"
 import { reactotronRedux } from "reactotron-redux"
 import { createStore } from "redux"
 import WebSocket from "ws"
@@ -47,6 +49,28 @@ let mcpClient: McpClient
 let app: any
 let relayPort: number
 let received: string[]
+let storage: ReturnType<typeof createStorage>
+
+function createStorage() {
+  const values = new Map<string, string>()
+  const listeners = new Set<(key: string) => void>()
+  const changed = (key: string) => listeners.forEach((listener) => listener(key))
+  return {
+    set(key: string, value: string) {
+      values.set(key, value)
+      changed(key)
+    },
+    delete(key: string) {
+      values.delete(key)
+      changed(key)
+    },
+    getString: (key: string) => values.get(key),
+    addOnValueChangedListener(listener: (key: string) => void) {
+      listeners.add(listener)
+      return { remove: () => listeners.delete(listener) }
+    },
+  }
+}
 
 async function until(condition: () => boolean) {
   const deadline = Date.now() + 3000
@@ -69,6 +93,7 @@ async function readResource(path: string): Promise<string> {
 }
 
 async function connectApp(mcpRedaction?: any) {
+  storage = createStorage()
   app = createClient({
     name: "E2EApp",
     port: relayPort,
@@ -76,7 +101,9 @@ async function connectApp(mcpRedaction?: any) {
     createSocket: (url: string) => new WebSocket(url).on("error", () => {}) as any,
     getClientId: async () => "e2e-app",
     mcpRedaction,
-  }).use(reactotronRedux() as any)
+  })
+    .use(reactotronRedux() as any)
+    .use(mmkvPlugin({ storage: storage as any }) as any)
   createStore(reducer, app.createEnhancer())
   app.connect()
   await until(() => relay.connections.length === 1)
@@ -264,6 +291,42 @@ describe("redaction of what the app sends", () => {
       expect(text).toContain("@auth/password")
       expect(text).not.toContain(PASSWORD)
     }
+  })
+
+  test.each([
+    ["a sensitive storage key", "authToken", PASSWORD, "[REDACTED]"],
+    [
+      "JSON under another key",
+      "profile",
+      `{"user":"Ada","password":"${PASSWORD}"}`,
+      '{"user":"Ada","password":"[REDACTED]"}',
+    ],
+    ["truncated JSON", "draft", `{"password":"${PASSWORD}"`, "[REDACTED]"],
+    ["a token under another key", "note", `key ${API_KEY}`, "key [REDACTED]"],
+    ["nothing secret", "theme", "dark", "dark"],
+  ])("an MMKV write with %s is masked", async (_, key, value, shown) => {
+    storage.set(key, value)
+    await until(() => receivedCount("display") > 0)
+
+    for (const path of ["timeline", "timeline/display"]) {
+      const text = await readResource(path)
+      expect(text).not.toContain(PASSWORD)
+      expect(text).not.toContain(API_KEY)
+    }
+
+    const [event] = JSON.parse(await readResource("timeline/display")).events
+    expect(event.payload.value).toEqual({ key, value: shown })
+    expect(event.payload.preview).toBe(`Set "${key}" to ${shown}`)
+  })
+
+  test("an MMKV delete under a sensitive storage key still reads as a change", async () => {
+    storage.set("authToken", PASSWORD)
+    storage.delete("authToken")
+    await until(() => receivedCount("display") > 1)
+
+    const text = await readResource("timeline/display")
+    expect(text).not.toContain(PASSWORD)
+    expect(text).toContain("authToken")
   })
 
   test("custom commands list their args, with secrets masked", async () => {
