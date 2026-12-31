@@ -49,8 +49,15 @@ test("replaces the connection but keeps the old socket open when a clientId conn
   server.start()
 
   const first = await connect()
+  const registered = new Promise((resolve) => server.on("command", resolve as any))
+  first.socket.send(
+    JSON.stringify({ type: "customCommand.register", payload: { id: first.id, command: "old" } })
+  )
+  await registered
+  expect(server.customCommands.get("same-client")).toHaveLength(1)
   const second = await connect()
   try {
+    expect(server.customCommands.has("same-client")).toBe(false)
     // A deferred close of the old socket used to throw here, 500ms after the second intro
     await new Promise((resolve) => setTimeout(resolve, 700))
     expect(first.socket.readyState).toBe(WebSocket.OPEN)

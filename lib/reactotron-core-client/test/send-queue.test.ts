@@ -168,6 +168,7 @@ test("keeps the queue if the socket was replaced before the intro", async () => 
   const { client, sockets } = setup()
   jest.spyOn(console, "log").mockImplementation(() => {})
   for (let id = 1; id <= 12; id++) log(client, id, MB)
+  const queuedIds = client.sendQueue.map((data: string) => JSON.parse(data).payload.message.id)
 
   // the client connects again while the first socket is opening, so it talks to one that isn't open
   const opening = sockets[0].open()
@@ -183,6 +184,6 @@ test("keeps the queue if the socket was replaced before the intro", async () => 
   const [intro, ...rest] = sockets[1].messages.map((m) => m.payload)
   expect(intro.name).toBe("reactotron-core-client")
   expect(rest[0].level).toBe("warn")
-  expect(rest.slice(1).map((payload) => payload.message.id)).toEqual(loggedIds(sockets[1]))
+  expect(loggedIds(sockets[1])).toEqual(queuedIds)
   expect(loggedIds(sockets[1]).pop()).toBe(12)
 })
