@@ -1,4 +1,3 @@
-import { allPass, complement, isNil, is } from "ramda"
 import type { ServerOptions } from "reactotron-core-contract"
 
 /**
@@ -6,7 +5,7 @@ import type { ServerOptions } from "reactotron-core-contract"
  *
  * @param number The port number.
  */
-const isPortValid = allPass([complement(isNil), is(Number), (n) => n >= 1 && n <= 65535])
+const isPortValid = (port: unknown) => typeof port === "number" && port >= 1 && port <= 65535
 
 /**
  * Ensures the options are sane to run this baby.  Throw if not.  These
@@ -14,7 +13,7 @@ const isPortValid = allPass([complement(isNil), is(Number), (n) => n >= 1 && n <
  *
  * @param options Additional options to configure the server.
  */
-export default (options?: ServerOptions): void => {
+export default (options: ServerOptions): void => {
   const { port } = options
 
   if (!isPortValid(port)) {

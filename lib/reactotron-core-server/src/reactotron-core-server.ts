@@ -14,11 +14,14 @@ import type {
   WssServerOptions,
   ServerEventKey,
   Command,
+  CustomCommandRegisterPayload,
 } from "reactotron-core-contract"
-import { Server as WebSocketServer, OPEN, type RawData } from "ws"
+import { Server as WebSocketServer, OPEN, type RawData, type WebSocket } from "ws"
 import validate from "./validation"
 import { repair } from "./repair-serialization"
 import { readFileSync } from "fs"
+
+type ClientSocket = WebSocket & Pick<Command, "clientId">
 
 type Mitt = typeof import("mitt").default // I'm so sorry, Jest made me do this :'(
 const mitt: Mitt = require("mitt")
@@ -95,17 +98,7 @@ export default class Server {
   /**
    * Registered custom commands per clientId.
    */
-  customCommands: Map<
-    string,
-    {
-      id: number
-      connectionId: number
-      command: string
-      title?: string
-      description?: string
-      args?: any[]
-    }[]
-  > = new Map()
+  customCommands = new Map<string, (CustomCommandRegisterPayload & { connectionId: number })[]>()
 
   /**
    * Clients who are in the process of connecting but haven't yet handshaked.
@@ -158,7 +151,7 @@ export default class Server {
   /**
    * Turns off an event listener
    */
-  off(type: ServerEventKey, handler: (any) => any) {
+  off(type: ServerEventKey, handler: CommandEvent | WebSocketEvent) {
     this.emitter.off(type, handler)
   }
 
@@ -199,15 +192,15 @@ export default class Server {
     }, 30000)
 
     // register events
-    this.wss.on("connection", (socket, request) => {
+    this.wss.on("connection", (socket: ClientSocket, request) => {
       const thisConnectionId = this.connectionId++
 
       // a wild client appears
-      const partialConnection = {
+      const partialConnection: PartialConnection = {
         id: thisConnectionId,
         address: request.socket.remoteAddress,
         socket,
-      } as PartialConnection
+      }
 
       // tuck them away in a "almost connected status"
       this.partialConnections.push(partialConnection)
@@ -220,16 +213,13 @@ export default class Server {
       // when this client disconnects
       socket.on("close", () => {
         // remove them from the list partial list
-        this.partialConnections = reject(
-          propEq("id", thisConnectionId),
-          this.partialConnections
-        ) as any
+        this.partialConnections = this.partialConnections.filter((c) => c.id !== thisConnectionId)
 
         // remove them from the main connections list
         const severingConnection = find(propEq("id", thisConnectionId), this.connections)
         if (severingConnection) {
           this.connections = reject(propEq("id", severingConnection.id), this.connections)
-          this.customCommands.delete((severingConnection as any).clientId)
+          this.customCommands.delete(severingConnection.clientId)
           this.emitter.emit("disconnect", severingConnection)
         }
       })
@@ -259,22 +249,16 @@ export default class Server {
           messageId: this.messageId,
           date: extractOrCreateDate(message.date),
           deltaTime,
-          clientId: (socket as any).clientId,
+          clientId: socket.clientId,
         }
 
         // for client intros
         if (type === "client.intro") {
-          // find them in the partial connection list
-          const partConn = find(propEq("id", thisConnectionId), this.partialConnections) as any
-
           // add their address in
-          fullCommand.payload.address = partConn.address
+          fullCommand.payload.address = partialConnection.address
 
           // remove them from the partial connections list
-          this.partialConnections = reject(
-            propEq("id", thisConnectionId),
-            this.partialConnections
-          ) as any
+          this.partialConnections = this.partialConnections.filter((c) => c.id !== thisConnectionId)
 
           let connectionClientId = message.payload.clientId
 
@@ -291,7 +275,7 @@ export default class Server {
             // Check if we already have this connection
             const currentWssConnections = Array.from(this.wss.clients)
             const currentClientConnections = currentWssConnections.filter(
-              (c) => (c as any).clientId === connectionClientId
+              (c: ClientSocket) => c.clientId === connectionClientId
             )
 
             // Leave the old socket open. Closing it silences a client that called `connect()` twice,
@@ -313,13 +297,13 @@ export default class Server {
             }
           }
 
-          ;(socket as any).clientId = connectionClientId
+          socket.clientId = connectionClientId
           fullCommand.clientId = connectionClientId
 
           // bestow the payload onto the connection
           const connection = mergeRight(payload, {
             id: thisConnectionId,
-            address: partConn.address,
+            address: partialConnection.address,
             clientId: fullCommand.clientId,
             diff,
           })
@@ -404,8 +388,8 @@ export default class Server {
    * Sends a command to the client
    */
   send = (type, payload, clientId?) => {
-    this.wss.clients.forEach((client) => {
-      if (client.readyState === OPEN && (!clientId || (client as any).clientId === clientId)) {
+    this.wss.clients.forEach((client: ClientSocket) => {
+      if (client.readyState === OPEN && (!clientId || client.clientId === clientId)) {
         client.send(JSON.stringify({ type, payload }))
       }
     })
@@ -421,7 +405,7 @@ export default class Server {
   /**
    * Subscribe to a path in the client's state.
    */
-  stateValuesSubscribe(path) {
+  stateValuesSubscribe(path: string) {
     // prevent duplicates
     if (includes(path, this.subscriptions)) {
       return
@@ -441,7 +425,7 @@ export default class Server {
   /**
    * Unsubscribe from this path.
    */
-  stateValuesUnsubscribe(path) {
+  stateValuesUnsubscribe(path: string) {
     // if it doesn't exist, jet
     if (!includes(path, this.subscriptions)) {
       return
