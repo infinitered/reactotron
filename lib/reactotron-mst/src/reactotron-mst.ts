@@ -82,6 +82,7 @@ const convertUnsafeArguments = (args: any) => {
 const isSerializedActionCall = (value: unknown): value is ISerializedActionCall => {
   return (
     typeof value === "object" &&
+    value !== null &&
     "name" in value &&
     typeof value.name === "string" &&
     ("path" in value ? typeof value.path === "string" : true) &&
@@ -316,8 +317,11 @@ export function mst(opts: MstPluginOptions = {}) {
       if (trackedNode && trackedNode.node) {
         const { node } = trackedNode
         restoring = true
-        applySnapshot(node, state)
-        restoring = false
+        try {
+          applySnapshot(node, state)
+        } finally {
+          restoring = false
+        }
       }
     }
 

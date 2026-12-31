@@ -22,4 +22,27 @@ describe("restore", () => {
     const { plugin } = createMstPlugin()
     expect(() => plugin.onCommand(INBOUND)).not.toThrow()
   })
+
+  it("keeps tracking actions after a failed restore", () => {
+    const { track, plugin, reactotron } = createMstPlugin()
+    const user = TestUserModel.create()
+    track(user)
+
+    const badRestore = {
+      ...commandMetadataFixture,
+      type: "state.restore.request",
+      payload: { state: { name: "i", age: "not-a-number" } },
+    } satisfies Command<"state.restore.request">
+
+    expect(() => plugin.onCommand(badRestore)).toThrow()
+
+    user.setAge(42)
+
+    expect(reactotron.send).toHaveBeenCalledWith(
+      "state.action.complete",
+      expect.objectContaining({
+        action: expect.objectContaining({ name: "setAge", args: [42] }),
+      })
+    )
+  })
 })

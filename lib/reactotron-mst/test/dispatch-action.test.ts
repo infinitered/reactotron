@@ -36,4 +36,23 @@ describe("dispatch-action", () => {
 
     expect(() => plugin.onCommand(action)).not.toThrow()
   })
+
+  it.each([
+    ["a null action", null],
+    ["an array containing null", [null]],
+    ["an array with a valid action and null", [{ name: "setAge", path: "", args: [900] }, null]],
+  ])("won't die on %s", (_label, action) => {
+    const { track, plugin } = createMstPlugin()
+    const user = TestUserModel.create()
+    track(user)
+
+    expect(() =>
+      plugin.onCommand({
+        ...commandMetadataFixture,
+        type: "state.action.dispatch",
+        payload: { action: action as ISerializedActionCall },
+      })
+    ).not.toThrow()
+    expect(user.age).toEqual(100)
+  })
 })
