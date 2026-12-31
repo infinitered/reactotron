@@ -11,6 +11,7 @@ const ZERO = `~~~ zero ~~~`
 const EMPTY_STRING = `~~~ empty string ~~~`
 const CIRCULAR = "~~~ Circular Reference ~~~"
 const ANONYMOUS = "~~~ anonymous function ~~~"
+const ITERATOR = "~~~ iterator ~~~"
 const INFINITY = "~~~ Infinity ~~~"
 const NEGATIVE_INFINITY = "~~~ -Infinity ~~~"
 // const NAN = '~~~ NaN ~~~'
@@ -55,6 +56,8 @@ function getFunctionName(fn: any): string {
  */
 function serialize(source: any, proxyHack = false) {
   const stack = [] as any[]
+  // The arrays we swap in for iterables, mapped back to the originals so that cycles are found
+  const originals = new WeakMap<object, object>()
   const changes = source?.type === "state.values.change" ? source.payload?.changes : undefined
   const locations = changes
     ? new WeakMap<object, { path: string[] | null; iterablePaths: string[][] }>()
@@ -135,21 +138,27 @@ function serialize(source: any, proxyHack = false) {
         }
       }
     }
+    if (stack.length > 0) {
+      // check for prior existance
+      const holder = originals.get(this) ?? this
+      const thisPos = stack.indexOf(holder)
+      if (thisPos === -1) stack.push(holder)
+      else stack.splice(thisPos + 1)
+      if (stack.indexOf(value) !== -1) return CIRCULAR
+    } else {
+      stack.push(value)
+    }
+
     // Tough things to crack
     // If we have an iterator but are not an array (because arrays are easily seralizeable already)...
     if (iterable) {
-      // Convert to an array!
-      return Array.from(value)
-    }
+      // An iterator returns itself here, and reading it would take its items away from the app
+      if (value[Symbol.iterator]() === value) return ITERATOR
 
-    if (stack.length > 0) {
-      // check for prior existance
-      const thisPos = stack.indexOf(this)
-      if (thisPos === -1) stack.push(this)
-      else stack.splice(thisPos + 1)
-      if (stack.indexOf(value) !== -1) value = CIRCULAR
-    } else {
-      stack.push(value)
+      // Convert to an array!
+      const array = Array.from(value)
+      originals.set(array, value)
+      return array
     }
 
     return value

@@ -152,3 +152,56 @@ test("marks toJSON-projected objects like Buffer in iterablePaths without re-rea
   })
   expect(getterCalls).toBe(1)
 })
+
+test.each([
+  [
+    "a Map",
+    () => {
+      const map = new Map<string, unknown>()
+      map.set("self", map)
+      return map
+    },
+    [["self", "~~~ Circular Reference ~~~"]],
+  ],
+  [
+    "a Set",
+    () => {
+      const set = new Set<unknown>()
+      set.add({ set })
+      return set
+    },
+    [{ set: "~~~ Circular Reference ~~~" }],
+  ],
+  [
+    "an array inside a Set",
+    () => {
+      const list: unknown[] = []
+      list.push(new Set([list]))
+      return list
+    },
+    [["~~~ Circular Reference ~~~"]],
+  ],
+])("detects circular refs through %s", (_name, create, expected) => {
+  expect(JSON.parse(serialize({ value: create() })).value).toEqual(expected)
+})
+
+test("repeats an iterable that appears twice without calling it circular", () => {
+  const set = new Set(["a"])
+
+  expect(serialize({ first: set, second: set })).toBe(`{"first":["a"],"second":["a"]}`)
+})
+
+test("leaves iterators unread for the app that logged them", () => {
+  function* numbers() {
+    yield 1
+    yield 2
+  }
+  const generator = numbers()
+  const entries = new Map([["key", "value"]]).entries()
+
+  const actual = JSON.parse(serialize({ generator, entries }))
+
+  expect(actual).toEqual({ generator: "~~~ iterator ~~~", entries: "~~~ iterator ~~~" })
+  expect(Array.from(generator)).toEqual([1, 2])
+  expect(Array.from(entries)).toEqual([["key", "value"]])
+})

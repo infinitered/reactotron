@@ -421,7 +421,14 @@ export class ReactotronImpl
       deltaTime,
     }
 
-    const serializedMessage = serialize(fullMessage, this.options.proxyHack)
+    let serializedMessage: string
+    try {
+      serializedMessage = serialize(fullMessage, this.options.proxyHack)
+    } catch (error) {
+      // Debugging must never crash the app being debugged
+      console.log(`Reactotron could not serialize a "${type}" message, so it wasn't sent.`, error)
+      return
+    }
 
     if (this.isReady) {
       this.sendSerialized(serializedMessage)
