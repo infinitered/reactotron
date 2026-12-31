@@ -8,7 +8,9 @@ Here are some notes about common things that go off the rails.
 
 ## The Beginning of the Timeline Is Missing
 
-While your app isn't connected to Reactotron, the client holds up to 5 million characters of messages and sends them when it connects. If your app logs more than that, the client drops the oldest messages. A warning in the timeline tells you how many.
+While your app is disconnected, the client queues up to 5 million characters of serialized messages. When the queue fills up, the client drops the oldest messages to make room. If a single message exceeds the limit, the client drops that message and keeps the queue intact.
+
+When the app connects, a timeline warning tells you how many messages the client dropped. The client registers active custom commands separately on each connection.
 
 ## React Native iOS
 

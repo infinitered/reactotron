@@ -68,7 +68,7 @@ test("the queue stops growing and drops the oldest messages", async () => {
   const { client, sockets } = setup()
   for (let id = 1; id <= 50; id++) {
     log(client, id, MB)
-    const size = client.sendQueue.reduce((sum, { data }) => sum + data.length, 0)
+    const size = client.sendQueue.reduce((sum, data) => sum + data.length, 0)
     expect(size).toBeLessThanOrEqual(5 * MB)
     expect(client.sendQueueSize).toBe(size)
   }
@@ -80,7 +80,7 @@ test("the queue stops growing and drops the oldest messages", async () => {
 
   // it says so once, before the messages that are left
   expect(warnings(sockets[0])).toHaveLength(1)
-  expect(sockets[0].messages[1].payload.message).toContain(`the ${50 - ids.length} oldest messages`)
+  expect(sockets[0].messages[1].payload.message).toContain(`Dropped ${50 - ids.length} messages`)
 })
 
 test("limits the queue again after a disconnect", async () => {
@@ -105,24 +105,63 @@ test("keeps custom commands", async () => {
   client.onCustomCommand({ command: "first", handler: () => {} })
   const unregister = client.onCustomCommand({ command: "second", handler: () => {} })
   unregister()
+  expect(client.sendQueue).toEqual([])
   for (let id = 1; id <= 20; id++) log(client, id, MB)
   await sockets[0].open()
 
   const commands = sockets[0].messages.filter((m) => m.type.startsWith("customCommand."))
   expect(commands.map((m) => [m.type, m.payload.command])).toEqual([
     ["customCommand.register", "first"],
-    ["customCommand.register", "second"],
-    ["customCommand.unregister", "second"],
   ])
+  sockets[0].onclose()
+  client.connect()
+  await sockets[1].open()
+  expect(sockets[1].messages.map((m) => m.type)).toEqual(["client.intro", "customCommand.register"])
 })
 
-test("keeps the newest message even if it is over the limit on its own", async () => {
+test("drops an oversized message without evicting earlier logs", async () => {
   const { client, sockets } = setup()
   log(client, 1, 10)
   log(client, 2, 6 * MB)
+  expect(client.sendQueueSize).toBeLessThanOrEqual(5 * MB)
   await sockets[0].open()
 
-  expect(loggedIds(sockets[0])).toEqual([2])
+  expect(loggedIds(sockets[0])).toEqual([1])
+  expect(warnings(sockets[0])[0].payload.message).toContain("Dropped 1 message.")
+})
+
+test("retries the warning if the socket fails after the intro", async () => {
+  const { client, sockets } = setup()
+  jest.spyOn(console, "log").mockImplementation(() => {})
+  log(client, 1, 6 * MB)
+  log(client, 2, 10)
+  sockets[0].send = (data) => {
+    if (JSON.parse(data).type !== "client.intro") throw new Error("Socket closed")
+  }
+  await sockets[0].open()
+  client.connect()
+  await sockets[1].open()
+  expect(warnings(sockets[1])).toHaveLength(1)
+  expect(loggedIds(sockets[1])).toEqual([2])
+})
+
+test("retries only the unsent messages after a partial flush", async () => {
+  const { client, sockets } = setup()
+  jest.spyOn(console, "log").mockImplementation(() => {})
+  for (let id = 1; id <= 3; id++) log(client, id, 10)
+  const socket = sockets[0]
+  socket.send = (data) => {
+    if (socket.sent.length === 2) throw new Error("Socket closed")
+    socket.sent.push(data)
+  }
+  await socket.open()
+  expect(loggedIds(socket)).toEqual([1])
+  expect(client.sendQueueSize).toBe(client.sendQueue.join("").length)
+  log(client, 4, 10)
+  client.connect()
+  await sockets[1].open()
+  expect(loggedIds(sockets[1])).toEqual([2, 3, 4])
+  expect(client.sendQueueSize).toBe(0)
 })
 
 test("keeps the queue if the socket was replaced before the intro", async () => {
