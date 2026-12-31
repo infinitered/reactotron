@@ -218,6 +218,9 @@ jobs:
           name: Package Validation
           command: yarn package:validate
       - run:
+          name: Package Smoke Test
+          command: yarn package:smoke
+      - run:
           name: Lint
           command: yarn lint
       - run:

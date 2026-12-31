@@ -24246,6 +24246,27 @@ __metadata:
   languageName: unknown
   linkType: soft
 
+"reactotron-integration-tests@workspace:lib/reactotron-integration-tests":
+  version: 0.0.0-use.local
+  resolution: "reactotron-integration-tests@workspace:lib/reactotron-integration-tests"
+  dependencies:
+    "@types/jest": "npm:^29.5.7"
+    "@types/node": "npm:^18.18.8"
+    "@types/ws": "npm:^8.5.8"
+    get-port-please: "npm:^3.1.1"
+    jest: "npm:^29.7.0"
+    jest-environment-node: "npm:^29.7.0"
+    prettier: "npm:^3.0.3"
+    reactotron-core-client: "workspace:*"
+    reactotron-core-server: "workspace:*"
+    reactotron-redux: "workspace:*"
+    redux: "npm:4.2.1"
+    ts-jest: "npm:^29.1.1"
+    typescript: "npm:^5.9.3"
+    ws: "npm:^8.23.4"
+  languageName: unknown
+  linkType: soft
+
 "reactotron-mcp@workspace:*, reactotron-mcp@workspace:lib/reactotron-mcp":
   version: 0.0.0-use.local
   resolution: "reactotron-mcp@workspace:lib/reactotron-mcp"
@@ -24482,6 +24503,7 @@ __metadata:
     eslint-plugin-react: "npm:^7.33.2"
     eslint-plugin-react-hooks: "npm:^4.6.0"
     eslint-plugin-standard: "npm:^5.0.0"
+    get-port-please: "npm:^3.1.1"
     nx: "npm:17.0.3"
     prettier: "npm:^3.0.3"
     typescript: "npm:^5.9.3"

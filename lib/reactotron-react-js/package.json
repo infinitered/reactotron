@@ -114,11 +114,17 @@
     "output": "dist",
     "exclude": "**/*.test.{tsx,ts}",
     "targets": [
-      "commonjs",
+      [
+        "commonjs",
+        {
+          "configFile": "../../scripts/babel.build.js"
+        }
+      ],
       [
         "module",
         {
-          "esm": true
+          "esm": true,
+          "configFile": "../../scripts/babel.build.js"
         }
       ],
       "typescript"

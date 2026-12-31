@@ -1,4 +1,4 @@
-import { find, propEq, without, forEach, pluck, reject, equals, mergeRight, includes } from "ramda"
+import { find, propEq, without, reject, equals, mergeRight, includes } from "ramda"
 import {
   createServer as createHttpsServer,
   type Server as HttpsServer,
@@ -16,15 +16,13 @@ import type {
   Command,
   CustomCommandRegisterPayload,
 } from "reactotron-core-contract"
-import { Server as WebSocketServer, OPEN, type RawData, type WebSocket } from "ws"
+import WebSocket, { WebSocketServer, type RawData } from "ws"
+import mitt from "mitt"
 import validate from "./validation"
 import { repair } from "./repair-serialization"
 import { readFileSync } from "fs"
 
 type ClientSocket = WebSocket & Pick<Command, "clientId">
-
-type Mitt = typeof import("mitt").default // I'm so sorry, Jest made me do this :'(
-const mitt: Mitt = require("mitt")
 
 /**
  * The default server options.
@@ -235,117 +233,119 @@ export default class Server {
 
       // when we receive a command from the client
       socket.on("message", (incoming: RawData) => {
-        const message = JSON.parse(incoming.toString())
-        repair(message)
-        const { type, important, payload, deltaTime = 0, diff } = message
-        this.messageId++
+        // A bad frame must not stop the messages after it, or take down the host process.
+        try {
+          const message = JSON.parse(incoming.toString())
+          repair(message)
+          const { type, important, payload, deltaTime = 0, diff } = message
+          this.messageId++
 
-        const fullCommand: Command = {
-          type,
-          important,
-          payload,
-          diff,
-          connectionId: thisConnectionId,
-          messageId: this.messageId,
-          date: extractOrCreateDate(message.date),
-          deltaTime,
-          clientId: socket.clientId,
-        }
-
-        // for client intros
-        if (type === "client.intro") {
-          // add their address in
-          fullCommand.payload.address = partialConnection.address
-
-          // remove them from the partial connections list
-          this.partialConnections = this.partialConnections.filter((c) => c.id !== thisConnectionId)
-
-          let connectionClientId = message.payload.clientId
-
-          if (!connectionClientId) {
-            connectionClientId = createGuid()
-
-            socket.send(
-              JSON.stringify({
-                type: "setClientId",
-                payload: connectionClientId,
-              })
-            )
-          } else {
-            // Check if we already have this connection
-            const currentWssConnections = Array.from(this.wss.clients)
-            const currentClientConnections = currentWssConnections.filter(
-              (c: ClientSocket) => c.clientId === connectionClientId
-            )
-
-            // Leave the old socket open. Closing it silences a client that called `connect()` twice,
-            // and loops forever in apps that reconnect from `onDisconnect`.
-            for (let i = 0; i < currentClientConnections.length; i++) {
-              const severingConnection = find(
-                propEq("clientId", connectionClientId),
-                this.connections
-              )
-              if (severingConnection) {
-                if (payload.replaysCustomCommands === true) {
-                  this.customCommands.delete(connectionClientId)
-                }
-                this.connections = reject(
-                  propEq("clientId", severingConnection.clientId),
-                  this.connections
-                )
-              }
-            }
+          const fullCommand: Command = {
+            type,
+            important,
+            payload,
+            diff,
+            connectionId: thisConnectionId,
+            messageId: this.messageId,
+            date: extractOrCreateDate(message.date),
+            deltaTime,
+            clientId: socket.clientId,
           }
 
-          socket.clientId = connectionClientId
-          fullCommand.clientId = connectionClientId
+          // for client intros
+          if (type === "client.intro") {
+            // add their address in
+            fullCommand.payload.address = partialConnection.address
 
-          // bestow the payload onto the connection
-          const connection = mergeRight(payload, {
-            id: thisConnectionId,
-            address: partialConnection.address,
-            clientId: fullCommand.clientId,
-            diff,
-          })
+            // remove them from the partial connections list
+            this.partialConnections = this.partialConnections.filter(
+              (c) => c.id !== thisConnectionId
+            )
 
-          // then trigger the connection
-          this.connections.push(connection)
-          this.emitter.emit("connectionEstablished", connection)
+            let connectionClientId = message.payload.clientId
+
+            if (!connectionClientId) {
+              connectionClientId = createGuid()
+
+              socket.send(
+                JSON.stringify({
+                  type: "setClientId",
+                  payload: connectionClientId,
+                })
+              )
+            } else {
+              // Check if we already have this connection
+              const currentWssConnections = Array.from(this.wss.clients)
+              const currentClientConnections = currentWssConnections.filter(
+                (c: ClientSocket) => c.clientId === connectionClientId
+              )
+
+              // Leave the old socket open. Closing it silences a client that called `connect()` twice,
+              // and loops forever in apps that reconnect from `onDisconnect`.
+              for (let i = 0; i < currentClientConnections.length; i++) {
+                const severingConnection = find(
+                  propEq("clientId", connectionClientId),
+                  this.connections
+                )
+                if (severingConnection) {
+                  if (payload.replaysCustomCommands === true) {
+                    this.customCommands.delete(connectionClientId)
+                  }
+                  this.connections = reject(
+                    propEq("clientId", severingConnection.clientId),
+                    this.connections
+                  )
+                }
+              }
+            }
+
+            socket.clientId = connectionClientId
+            fullCommand.clientId = connectionClientId
+
+            // bestow the payload onto the connection
+            const connection = mergeRight(payload, {
+              id: thisConnectionId,
+              address: partialConnection.address,
+              clientId: fullCommand.clientId,
+              diff,
+            })
+
+            // then trigger the connection
+            this.connections.push(connection)
+            this.emitter.emit("connectionEstablished", connection)
+          }
+
+          // track custom command registrations
+          if (type === "customCommand.register" && fullCommand.clientId) {
+            const list = this.customCommands.get(fullCommand.clientId) ?? []
+            list.push({
+              id: payload.id,
+              connectionId: thisConnectionId,
+              command: payload.command,
+              title: payload.title,
+              description: payload.description,
+              args: payload.args,
+            })
+            this.customCommands.set(fullCommand.clientId, list)
+          }
+          if (type === "customCommand.unregister" && fullCommand.clientId) {
+            const list = this.customCommands.get(fullCommand.clientId) ?? []
+            this.customCommands.set(
+              fullCommand.clientId,
+              list.filter((c) => c.id !== payload.id)
+            )
+          }
+
+          // assign a name to the backups since the client doesn't pass one.  without it, we have to
+          // call extendObservable instead of a standard assignment, which is very confusing.
+          if (type === "state.backup.response") {
+            fullCommand.payload.name = null
+          }
+
+          this.emitter.emit("command", fullCommand)
+        } catch (error) {
+          console.log("ERR", error)
         }
-
-        // refresh subscriptions
-        if (type === "state.values.change") {
-          this.subscriptions = pluck("path", (payload.changes || []) as { path: string }[])
-        }
-
-        // track custom command registrations
-        if (type === "customCommand.register" && fullCommand.clientId) {
-          const list = this.customCommands.get(fullCommand.clientId) ?? []
-          list.push({
-            id: payload.id,
-            connectionId: thisConnectionId,
-            command: payload.command,
-            title: payload.title,
-            description: payload.description,
-            args: payload.args,
-          })
-          this.customCommands.set(fullCommand.clientId, list)
-        }
-        if (type === "customCommand.unregister" && fullCommand.clientId) {
-          const list = this.customCommands.get(fullCommand.clientId) ?? []
-          this.customCommands.set(
-            fullCommand.clientId,
-            list.filter((c) => c.id !== payload.id)
-          )
-        }
-
-        // assign a name to the backups since the client doesn't pass one.  without it, we have to
-        // call extendObservable instead of a standard assignment, which is very confusing.
-        if (type === "state.backup.response") {
-          fullCommand.payload.name = null
-        }
-
-        this.emitter.emit("command", fullCommand)
       })
 
       // resend the subscriptions to the client upon connecting
@@ -364,10 +364,8 @@ export default class Server {
    * Stops the server
    */
   stop() {
-    forEach(
-      (s) => s && (s as any).connected && (s as any).disconnect(),
-      pluck("socket", this.connections)
-    )
+    // ws stops listening on `close()`, but leaves the sockets it already accepted open
+    this.wss.clients.forEach((client) => client.terminate())
 
     if (this.keepAlive) {
       clearInterval(this.keepAlive)
@@ -388,8 +386,14 @@ export default class Server {
    * Sends a command to the client
    */
   send = (type, payload, clientId?) => {
+    // Remember what was asked for, so apps get the same list when they reconnect. What they report
+    // back can't be used: wildcards come back expanded, and an empty list isn't reported at all.
+    if (type === "state.values.subscribe" && Array.isArray(payload?.paths)) {
+      this.subscriptions = [...payload.paths]
+    }
+
     this.wss.clients.forEach((client: ClientSocket) => {
-      if (client.readyState === OPEN && (!clientId || client.clientId === clientId)) {
+      if (client.readyState === WebSocket.OPEN && (!clientId || client.clientId === clientId)) {
         client.send(JSON.stringify({ type, payload }))
       }
     })
@@ -426,12 +430,15 @@ export default class Server {
    * Unsubscribe from this path.
    */
   stateValuesUnsubscribe(path: string) {
+    // the complete state is stored as an empty path
+    const stored = equals(path, "*") ? "" : path
+
     // if it doesn't exist, jet
-    if (!includes(path, this.subscriptions)) {
+    if (!includes(stored, this.subscriptions)) {
       return
     }
 
-    this.subscriptions = without([path], this.subscriptions)
+    this.subscriptions = without([stored], this.subscriptions)
     this.stateValuesSendSubscriptions()
   }
 
