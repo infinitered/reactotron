@@ -2,6 +2,13 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+### [4.0.1](https://github.com/infinitered/reactotron/compare/reactotron-mst@4.0.0...reactotron-mst@4.0.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **reactotron-mst:** handle failed restores and null actions ([#1644](https://github.com/infinitered/reactotron/issues/1644)) ([e8c1166](https://github.com/infinitered/reactotron/commit/e8c11661bd4331758ff2d19a375205c48fb4dd21))
+
 ## [4.0.0](https://github.com/infinitered/reactotron/compare/reactotron-mst@3.1.12...reactotron-mst@4.0.0) (2026-12-29)
 
 

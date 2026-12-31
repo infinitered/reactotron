@@ -1,6 +1,6 @@
 {
   "name": "reactotron-mst",
-  "version": "4.0.0",
+  "version": "4.0.1",
   "description": "A Reactotron plugin for mobx-state-tree.",
   "author": "Infinite Red",
   "license": "MIT",
