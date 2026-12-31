@@ -2,6 +2,13 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+### [1.1.1](https://github.com/infinitered/reactotron/compare/reactotron-core-contract@1.1.0...reactotron-core-contract@1.1.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **reactotron-core-client:** limit the messages held while disconnected ([#1642](https://github.com/infinitered/reactotron/issues/1642)) ([c55900e](https://github.com/infinitered/reactotron/commit/c55900e312ddccf2b709e8a254a2457cb5c26f9e)), closes [#1175](https://github.com/infinitered/reactotron/issues/1175)
+
 ## [1.1.0](https://github.com/infinitered/reactotron/compare/reactotron-core-contract@1.0.0...reactotron-core-contract@1.1.0) (2026-12-30)
 
 

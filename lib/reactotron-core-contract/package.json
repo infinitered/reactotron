@@ -1,6 +1,6 @@
 {
   "name": "reactotron-core-contract",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Typescript contracts for websocket messages between server and clients",
   "author": "Infinite Red",
   "license": "MIT",
