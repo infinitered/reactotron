@@ -2,6 +2,8 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+### [0.3.2](https://github.com/infinitered/reactotron/compare/reactotron-react-native-mmkv@0.3.1...reactotron-react-native-mmkv@0.3.2) (2026-12-31)
+
 ### [0.3.1](https://github.com/infinitered/reactotron/compare/reactotron-react-native-mmkv@0.3.0...reactotron-react-native-mmkv@0.3.1) (2026-12-31)
 
 
