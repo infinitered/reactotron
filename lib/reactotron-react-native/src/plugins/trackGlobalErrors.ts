@@ -154,42 +154,21 @@ const trackGlobalErrors = (options?: TrackGlobalErrorsOptions) => (reactotron: R
       })
   }
 
-  let activeState: {
-    stopped: boolean
-    originalAddException: typeof LogBox.addException
-    wrappedAddException: typeof LogBox.addException
-  } | null = null
+  let isTracking = false
 
   // the reactotron plugin interface
   return {
     onConnect: () => {
-      if (activeState) return
+      if (isTracking) return
+      isTracking = true
 
-      const originalAddException = LogBox.addException
-      const state = {
-        stopped: false,
-        originalAddException,
-        wrappedAddException: new Proxy(originalAddException, {
-          apply: function (target, thisArg, argumentsList: Parameters<typeof LogBox.addException>) {
-            if (!state.stopped) {
-              const error = argumentsList[0]
-              reportError(error)
-            }
-            return target.apply(thisArg, argumentsList)
-          },
-        }),
-      }
-      LogBox.addException = state.wrappedAddException
-      activeState = state
-    },
-
-    onDisconnect: () => {
-      if (!activeState) return
-      activeState.stopped = true
-      if (LogBox.addException === activeState.wrappedAddException) {
-        LogBox.addException = activeState.originalAddException
-      }
-      activeState = null
+      LogBox.addException = new Proxy(LogBox.addException, {
+        apply: function (target, thisArg, argumentsList: Parameters<typeof LogBox.addException>) {
+          const error = argumentsList[0]
+          reportError(error)
+          return target.apply(thisArg, argumentsList)
+        },
+      })
     },
 
     // attach these functions to the Reactotron

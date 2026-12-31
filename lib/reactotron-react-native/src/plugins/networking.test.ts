@@ -217,7 +217,7 @@ describe("networking plugin (expo/fetch path)", () => {
     connect(makeResponse(200, { "content-type": "application/json" }, "{}"))
 
     await (globalThis.fetch as any)(
-      "https://example.com/x?token=abc==&sig=a=b&ok=1#section"
+      "https://example.com/x?token=abc==&sig=a=b&ok=1&access%5Ftoken=x#section"
     )
     await (globalThis.fetch as any)("https://example.com/x#frag?not=query")
     await flushPromises()
@@ -227,46 +227,8 @@ describe("networking plugin (expo/fetch path)", () => {
       token: "abc==",
       sig: "a=b",
       ok: "1",
+      access_token: "x",
     })
     expect(reactotron.apiResponse.mock.calls[1][0].params).toBeNull()
-  })
-
-  it("reports decoded text instead of the raw Blob when an XHR blob body is not JSON", () => {
-    const originalFileReader = (globalThis as any).FileReader
-    class FakeFileReader {
-      result: string | null = null
-
-      private listeners: Record<string, (() => void)[]> = {}
-
-      addEventListener(event: string, cb: () => void) {
-        this.listeners[event] = this.listeners[event] || []
-        this.listeners[event].push(cb)
-      }
-
-      removeEventListener(event: string, cb: () => void) {
-        this.listeners[event] = (this.listeners[event] || []).filter((fn) => fn !== cb)
-      }
-
-      readAsText() {
-        this.result = "plain text body"
-        ;(this.listeners.loadend || []).forEach((cb) => cb())
-      }
-    }
-    ;(globalThis as any).FileReader = FakeFileReader
-
-    try {
-      const setResponseCallback = jest.spyOn(XHRInterceptor, "setResponseCallback")
-      connect(makeResponse(200, {}))
-      const onResponse = setResponseCallback.mock.calls[0][0] as (...args: unknown[]) => void
-      setResponseCallback.mockRestore()
-
-      const rawBlob = { _data: { blobId: "blob-1" } }
-      onResponse(200, 0, rawBlob, "https://example.com/text", "blob", {})
-
-      expect(reactotron.apiResponse).toHaveBeenCalledTimes(1)
-      expect(reactotron.apiResponse.mock.calls[0][1].body).toBe("plain text body")
-    } finally {
-      ;(globalThis as any).FileReader = originalFileReader
-    }
   })
 })

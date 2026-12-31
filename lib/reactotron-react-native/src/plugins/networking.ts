@@ -61,7 +61,7 @@ function parseQueryParams(url: string) {
   for (const pair of withoutHash.slice(queryParamIdx + 1).split("&")) {
     const eqIdx = pair.indexOf("=")
     if (eqIdx > 0) {
-      const key = pair.slice(0, eqIdx)
+      const key = tryDecodeURIComponent(pair.slice(0, eqIdx).replace(/\+/g, " "))
       const value = pair.slice(eqIdx + 1)
       params[key] = tryDecodeURIComponent(value.replace(/\+/g, " "))
     }
@@ -154,7 +154,7 @@ const networking =
             // all i am saying, is give JSON a chance...
             body = JSON.parse(responseBodyText)
           } catch (boom) {
-            body = responseBodyText
+            body = response
           }
         }
         const tronResponse = {

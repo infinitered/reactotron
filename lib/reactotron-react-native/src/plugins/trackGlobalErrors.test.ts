@@ -45,13 +45,11 @@ describe("trackGlobalErrors", () => {
     mockLogBox.addException = baseAddException
   })
 
-  it("does not emit duplicate errors after repeated onConnect calls or reconnects", async () => {
+  it("does not emit duplicate errors after repeated onConnect calls", async () => {
     const client = createMockClient()
     const plugin = trackGlobalErrors()(client as any)
 
     plugin.onConnect()
-    plugin.onConnect()
-    plugin.onDisconnect?.()
     plugin.onConnect()
 
     mockLogBox.addException({ message: "Boom", stack: [] } as any)
@@ -62,34 +60,5 @@ describe("trackGlobalErrors", () => {
     expect(client.error).toHaveBeenCalledWith("Boom", [
       { fileName: "App.tsx", functionName: "boom", lineNumber: 10 },
     ])
-
-    plugin.onDisconnect?.()
-  })
-
-  it("restores LogBox.addException on disconnect and stops forwarding when wrapped by a third party", async () => {
-    const client = createMockClient()
-    const plugin = trackGlobalErrors()(client as any)
-
-    plugin.onConnect()
-    plugin.onDisconnect?.()
-
-    expect(mockLogBox.addException).toBe(baseAddException)
-    mockLogBox.addException({ message: "After disconnect", stack: [] } as any)
-    await flushPromises()
-    expect(client.error).not.toHaveBeenCalled()
-
-    // Third-party wrapper installed on top of Reactotron
-    plugin.onConnect()
-    const tronAddException = mockLogBox.addException
-    const thirdPartyAddException = jest.fn((err: any) => tronAddException(err))
-    mockLogBox.addException = thirdPartyAddException
-
-    plugin.onDisconnect?.()
-    expect(mockLogBox.addException).toBe(thirdPartyAddException)
-    mockLogBox.addException({ message: "Via third party", stack: [] } as any)
-    await flushPromises()
-    expect(thirdPartyAddException).toHaveBeenCalledTimes(1)
-    expect(baseAddException).toHaveBeenCalledTimes(2)
-    expect(client.error).not.toHaveBeenCalled()
   })
 })
