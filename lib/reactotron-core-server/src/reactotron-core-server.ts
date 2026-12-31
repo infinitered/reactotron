@@ -439,16 +439,13 @@ export default class Server {
    * Changes the list for all apps and each app's own list, then sends each app its list.
    */
   private changeSubscriptions(change: (paths: string[]) => string[]) {
-    this.subscriptions = change(this.subscriptions)
-    this.clientSubscriptions.forEach((paths, clientId) => {
-      const next = change(paths)
-      this.clientSubscriptions.set(clientId, next)
-      this.wss.clients.forEach((client: ClientSocket) => {
-        if (client.readyState === WebSocket.OPEN && client.clientId === clientId) {
-          client.send(JSON.stringify({ type: "state.values.subscribe", payload: { paths: next } }))
-        }
-      })
-    })
+    const shared = change(this.subscriptions)
+    // through `send`, which the desktop app wraps to track each app's paths
+    this.clientSubscriptions.forEach((paths, clientId) =>
+      this.send("state.values.subscribe", { paths: change(paths) }, clientId)
+    )
+    // set last, because a send to the only app also replaces the list for all apps
+    this.subscriptions = shared
   }
 
   /**

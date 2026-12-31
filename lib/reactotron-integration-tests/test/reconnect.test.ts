@@ -233,6 +233,21 @@ describe("state subscriptions", () => {
     })
   })
 
+  // The desktop app wraps `send` to track what each app is subscribed to.
+  test("subscribe and unsubscribe go through `send`", async () => {
+    const { relay, changedPaths } = await setUp()
+    await changedPaths()
+    const send = jest.spyOn(relay, "send")
+
+    relay.stateValuesSubscribe("user.*")
+    relay.stateValuesUnsubscribe("user.*")
+
+    expect(send.mock.calls.filter(([type]) => type === "state.values.subscribe")).toEqual([
+      ["state.values.subscribe", { paths: ["user.*"] }, expect.any(String)],
+      ["state.values.subscribe", { paths: [] }, expect.any(String)],
+    ])
+  })
+
   test("a `*` sent by the desktop app can be unsubscribed", async () => {
     const { relay, changedPaths } = await setUp()
     subscribe(relay, ["*"])
