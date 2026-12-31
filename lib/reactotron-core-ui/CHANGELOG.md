@@ -2,6 +2,13 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+### [3.2.1](https://github.com/infinitered/reactotron/compare/reactotron-core-ui@3.2.0...reactotron-core-ui@3.2.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **reactotron-core-ui:** render nested values in the connection entry ([2c55ef0](https://github.com/infinitered/reactotron/commit/2c55ef0ab6750fd97be09b322ad7d5cb788329ea))
+
 ## [3.2.0](https://github.com/infinitered/reactotron/compare/reactotron-core-ui@3.1.2...reactotron-core-ui@3.2.0) (2026-12-30)
 
 
