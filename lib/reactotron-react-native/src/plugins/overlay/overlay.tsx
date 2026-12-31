@@ -4,11 +4,9 @@ import {
   View,
   Image,
   ImageResizeMode,
-  FlexAlignType,
   ViewStyle,
   Text,
   TextStyle,
-  AnimatableNumericValue,
 } from "react-native"
 
 const Styles: {
@@ -54,10 +52,10 @@ interface Props {
 }
 
 interface State {
-  opacity: AnimatableNumericValue
+  opacity: ViewStyle["opacity"]
   uri: string
   justifyContent: ViewStyle["justifyContent"]
-  alignItems: FlexAlignType
+  alignItems: ViewStyle["alignItems"]
   width?: number
   height?: number
   growToWindow?: boolean

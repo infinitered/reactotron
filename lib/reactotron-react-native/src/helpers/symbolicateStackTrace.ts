@@ -1,6 +1,5 @@
 // The actual type definitions are wrong, so we are fixing them lol
-// eslint-disable-next-line import/namespace
-import type { StackFrame } from "react-native/Libraries/Core/NativeExceptionsManager"
+import type { StackFrame } from "./parseErrorStack"
 
 /** @see https://github.com/facebook/react-native/blob/v0.72.1/packages/react-native/Libraries/Core/Devtools/symbolicateStackTrace.js#L17-L25 */
 export type CodeFrame = Readonly<{
