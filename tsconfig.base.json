@@ -13,8 +13,6 @@
     "lib": ["es2017", "dom"],
     "skipLibCheck": true,
     "skipDefaultLibCheck": true,
-    "baseUrl": ".",
-    "paths": {},
     "typeRoots": ["node_modules/@types"],
     "esModuleInterop": true
   },
