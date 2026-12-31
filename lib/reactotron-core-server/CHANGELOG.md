@@ -2,6 +2,17 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+### [4.1.3](https://github.com/infinitered/reactotron/compare/reactotron-core-server@4.1.2...reactotron-core-server@4.1.3) (2026-12-31)
+
+
+### Bug Fixes
+
+* keep state subscriptions per app and close gaps in bad input handling ([53b34c6](https://github.com/infinitered/reactotron/commit/53b34c6af1224c15ab5845350fb68ba73d41ec40))
+* **reactotron-core-client:** limit the messages held while disconnected ([#1642](https://github.com/infinitered/reactotron/issues/1642)) ([c55900e](https://github.com/infinitered/reactotron/commit/c55900e312ddccf2b709e8a254a2457cb5c26f9e)), closes [#1175](https://github.com/infinitered/reactotron/issues/1175)
+* **reactotron-core-server:** keep one app's subscriptions out of the shared list ([090030c](https://github.com/infinitered/reactotron/commit/090030cbd522871fc12f27992542681c5d2c661e))
+* **reactotron-core-server:** send subscription changes through send ([bef4f14](https://github.com/infinitered/reactotron/commit/bef4f14f26d5729d948ef6e9147cf0b594937f0d))
+* report real versions and survive bad input and reconnects ([eba0327](https://github.com/infinitered/reactotron/commit/eba0327ec90775847dfd0f662091a604a33d73e8))
+
 ### [4.1.2](https://github.com/infinitered/reactotron/compare/reactotron-core-server@4.1.1...reactotron-core-server@4.1.2) (2026-12-31)
 
 
