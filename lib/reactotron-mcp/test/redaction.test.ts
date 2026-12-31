@@ -792,6 +792,26 @@ describe("JSON string body redaction", () => {
     expect(parsed.note).not.toContain("sk-ABCDE")
   })
 
+  test("keeps every entry when masked keys collide", () => {
+    const first = `sk-${"a".repeat(24)}`
+    const second = `sk-${"b".repeat(24)}`
+    const body = JSON.stringify({
+      [first]: "one",
+      [second]: "two",
+      [REDACTED]: "three",
+      [`${REDACTED} (2)`]: "four",
+    })
+    const result = redact(body, rules) as string
+    expect(JSON.parse(result)).toEqual({
+      [`${REDACTED} (3)`]: "one",
+      [`${REDACTED} (4)`]: "two",
+      [REDACTED]: "three",
+      [`${REDACTED} (2)`]: "four",
+    })
+    expect(result).not.toContain(first)
+    expect(result).not.toContain(second)
+  })
+
   test("falls through to value patterns when string is not valid JSON", () => {
     const value = "{not valid json sk-ABCDEFGHIJKLMNOPQRSTUVWX"
     const result = redact(value, rules) as string

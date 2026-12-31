@@ -607,9 +607,17 @@ function redactObject(
   const result: Record<string, unknown> = {}
   const sensitiveKeysLower = ctx.parsed.sensitiveKeysLower
   const trackPaths = ctx.parsed.trackPaths
+  const lastSuffixes = new Map<string, number>()
 
   for (const [key, value] of Object.entries(obj)) {
-    const safeKey = ctx.jsonStringDepth ? redactText(key, ctx.parsed) : key
+    const maskedKey = ctx.jsonStringDepth ? redactText(key, ctx.parsed) : key
+    let safeKey = maskedKey
+    if (maskedKey !== key) {
+      // Distinct keys can mask to the same name. A masked name must never overwrite another entry.
+      let suffix = lastSuffixes.get(maskedKey) ?? 1
+      while (safeKey in obj || safeKey in result) safeKey = `${maskedKey} (${++suffix})`
+      lastSuffixes.set(maskedKey, suffix)
+    }
     // Common case first — most keys aren't path-pattern matches.
     if (sensitiveKeysLower.has(key.toLowerCase())) {
       result[safeKey] = REDACTED
