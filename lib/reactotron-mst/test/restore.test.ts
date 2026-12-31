@@ -10,12 +10,13 @@ const INBOUND = {
 } satisfies Command<"state.restore.request">
 
 describe("restore", () => {
-  it("responds with current state", () => {
-    const { track, plugin } = createMstPlugin()
+  it("restores the snapshot without reporting it as an action", () => {
+    const { track, plugin, reactotron } = createMstPlugin()
     const user = TestUserModel.create()
     track(user)
     plugin.onCommand(INBOUND)
     expect(getSnapshot(user)).toEqual(STATE)
+    expect(reactotron.send).not.toHaveBeenCalled()
   })
 
   it("won't die if we're not tracking nodes", () => {
@@ -29,12 +30,11 @@ describe("restore", () => {
     track(user)
 
     const badRestore = {
-      ...commandMetadataFixture,
-      type: "state.restore.request",
-      payload: { state: { name: "i", age: "not-a-number" } },
+      ...INBOUND,
+      payload: { state: { ...STATE, age: "not-a-number" } },
     } satisfies Command<"state.restore.request">
 
-    expect(() => plugin.onCommand(badRestore)).toThrow()
+    expect(() => plugin.onCommand(badRestore)).toThrow("/age")
 
     user.setAge(42)
 
