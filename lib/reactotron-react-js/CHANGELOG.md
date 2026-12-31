@@ -2,6 +2,13 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+### [4.0.1](https://github.com/infinitered/reactotron/compare/reactotron-react-js@4.0.0...reactotron-react-js@4.0.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* report real versions and survive bad input and reconnects ([eba0327](https://github.com/infinitered/reactotron/commit/eba0327ec90775847dfd0f662091a604a33d73e8))
+
 ## [4.0.0](https://github.com/infinitered/reactotron/compare/reactotron-react-js@3.3.17...reactotron-react-js@4.0.0) (2026-12-29)
 
 
