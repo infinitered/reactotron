@@ -2,6 +2,8 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+### [0.1.10](https://github.com/infinitered/reactotron/compare/eslint-plugin-reactotron@0.1.9...eslint-plugin-reactotron@0.1.10) (2026-12-31)
+
 ### [0.1.9](https://github.com/infinitered/reactotron/compare/eslint-plugin-reactotron@0.1.8...eslint-plugin-reactotron@0.1.9) (2025-09-19)
 
 
