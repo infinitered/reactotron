@@ -170,32 +170,67 @@ describe("state subscriptions", () => {
     expect(await changedPaths(await reload())).toEqual([])
   })
 
-  test("one app's list doesn't replace another's when something connects", async () => {
-    const server = await startRelay()
-    const start = async (id: string) => {
-      const next = createReduxApp(server.port)
-      next.app.options.getClientId = async () => id
-      await connect(next.app, server.relay)
-      return next
+  describe("with two apps", () => {
+    async function setUpTwo() {
+      const server = await startRelay()
+      const start = async (id: string) => {
+        const next = createReduxApp(server.port)
+        next.app.options.getClientId = async () => id
+        await connect(next.app, server.relay)
+        return next
+      }
+      /** The paths one app reports for a dispatched action. */
+      const reported = async ({ app, store }: ReturnType<typeof createReduxApp>) => {
+        await settle(app, server)
+        const before = server.received("state.values.change").length
+        store.dispatch({ type: "increment" })
+        await settle(app, server)
+        return server
+          .received("state.values.change")
+          .slice(before)
+          .flatMap((command) => command.payload.changes.map((change: any) => change.path))
+          .sort()
+      }
+      const first = await start("first")
+      const second = await start("second")
+      const clearFirst = () => server.relay.send("state.values.subscribe", { paths: [] }, "first")
+      return { ...server, start, reported, first, second, clearFirst }
     }
-    const reported = async ({ app, store }: ReturnType<typeof createReduxApp>) => {
-      await settle(app, server)
-      const before = server.received("state.values.change").length
-      store.dispatch({ type: "increment" })
-      await settle(app, server)
-      return server.received("state.values.change").length > before
-    }
-    const first = await start("first")
-    const second = await start("second")
-    subscribe(server.relay, ["counter"])
-    server.relay.send("state.values.subscribe", { paths: [] }, "first")
 
-    await start("third")
+    test("one app's list doesn't replace another's when something connects", async () => {
+      const { relay, start, reported, first, second, clearFirst } = await setUpTwo()
+      subscribe(relay, ["counter"])
+      clearFirst()
 
-    expect(await reported(second)).toBe(true)
-    first.app.close()
-    await until(() => server.relay.connections.length === 2)
-    expect(await reported(await start("first"))).toBe(false)
+      await start("third")
+
+      expect(await reported(second)).toEqual(["counter"])
+      first.app.close()
+      await until(() => relay.connections.length === 2)
+      expect(await reported(await start("first"))).toEqual([])
+    })
+
+    test("an app we haven't seen gets the list for all apps, not another app's", async () => {
+      const { relay, start, reported, clearFirst } = await setUpTwo()
+      subscribe(relay, ["counter"])
+      clearFirst()
+
+      expect(await reported(await start("third"))).toEqual(["counter"])
+    })
+
+    test("subscribing and unsubscribing for all apps keeps each app's own paths", async () => {
+      const { relay, reported, first, second, clearFirst } = await setUpTwo()
+      subscribe(relay, ["counter"])
+      clearFirst()
+
+      relay.stateValuesSubscribe("user.name")
+      expect(await reported(first)).toEqual(["user.name"])
+      expect(await reported(second)).toEqual(["counter", "user.name"])
+
+      relay.stateValuesUnsubscribe("counter")
+      expect(await reported(first)).toEqual(["user.name"])
+      expect(await reported(second)).toEqual(["user.name"])
+    })
   })
 
   test("a `*` sent by the desktop app can be unsubscribed", async () => {
