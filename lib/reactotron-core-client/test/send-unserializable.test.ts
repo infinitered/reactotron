@@ -29,10 +29,31 @@ test.each(broken)("logging %s doesn't throw into the app", (_name, value) => {
 
   expect(() => client.log(value)).not.toThrow()
 
-  expect(consoleLog).toHaveBeenCalledWith(
-    expect.stringContaining("could not serialize"),
-    expect.any(Error)
-  )
+  expect(consoleLog).toHaveBeenCalledWith(expect.stringContaining("could not serialize"))
   expect(client.sendQueue).toEqual([])
+  consoleLog.mockRestore()
+})
+
+// React Native forwards `console.log` to Reactotron, so the warning comes straight back to `send`.
+test("a failure whose error can't be serialized either warns once", () => {
+  const client: any = createClient({
+    createSocket: (url) => new WebSocket(url),
+    plugins: corePlugins,
+  })
+  const hostile = {}
+  Object.defineProperty(hostile, "value", {
+    enumerable: true,
+    get() {
+      throw Object.assign(new Error("boom"), { context: hostile })
+    },
+  })
+  let warnings = 0
+  const consoleLog = jest.spyOn(console, "log").mockImplementation((...args) => {
+    if (++warnings < 100) client.log(args)
+  })
+
+  expect(() => client.log(hostile)).not.toThrow()
+
+  expect(warnings).toBe(1)
   consoleLog.mockRestore()
 })

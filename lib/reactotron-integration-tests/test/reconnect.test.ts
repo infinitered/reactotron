@@ -170,6 +170,44 @@ describe("state subscriptions", () => {
     expect(await changedPaths(await reload())).toEqual([])
   })
 
+  test("one app's list doesn't replace another's when something connects", async () => {
+    const server = await startRelay()
+    const start = async (id: string) => {
+      const next = createReduxApp(server.port)
+      next.app.options.getClientId = async () => id
+      await connect(next.app, server.relay)
+      return next
+    }
+    const reported = async ({ app, store }: ReturnType<typeof createReduxApp>) => {
+      await settle(app, server)
+      const before = server.received("state.values.change").length
+      store.dispatch({ type: "increment" })
+      await settle(app, server)
+      return server.received("state.values.change").length > before
+    }
+    const first = await start("first")
+    const second = await start("second")
+    subscribe(server.relay, ["counter"])
+    server.relay.send("state.values.subscribe", { paths: [] }, "first")
+
+    await start("third")
+
+    expect(await reported(second)).toBe(true)
+    first.app.close()
+    await until(() => server.relay.connections.length === 2)
+    expect(await reported(await start("first"))).toBe(false)
+  })
+
+  test("a `*` sent by the desktop app can be unsubscribed", async () => {
+    const { relay, changedPaths } = await setUp()
+    subscribe(relay, ["*"])
+    expect(await changedPaths()).not.toEqual([])
+
+    relay.stateValuesUnsubscribe("*")
+
+    expect(await changedPaths()).toEqual([])
+  })
+
   test.each(["user.*", "*"])("unsubscribing from %s stops the changes", async (path) => {
     const { relay, changedPaths } = await setUp()
     relay.stateValuesSubscribe(path)

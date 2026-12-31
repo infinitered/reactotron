@@ -426,7 +426,15 @@ export class ReactotronImpl
       serializedMessage = serialize(fullMessage, this.options.proxyHack)
     } catch (error) {
       // Debugging must never crash the app being debugged
-      console.log(`Reactotron could not serialize a "${type}" message, so it wasn't sent.`, error)
+      // The app may forward `console.log` back to us, so only pass on a string. The error itself
+      // could be just as impossible to serialize, which would recurse until the stack overflows.
+      let reason = "unknown error"
+      try {
+        reason = String((error as Error)?.message ?? error)
+      } catch {}
+      console.log(
+        `Reactotron could not serialize a "${type}" message, so it wasn't sent. (${reason})`
+      )
       return
     }
 

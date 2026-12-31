@@ -89,9 +89,14 @@ export default class Server {
   connectionId = 0
 
   /**
-   * Which redux state locations we are subscribing to.
+   * The list of subscribed state paths that was set most recently. Apps we haven't seen get this.
    */
   subscriptions: string[] = []
+
+  /**
+   * The subscribed state paths per clientId, which each app gets back when it reconnects.
+   */
+  clientSubscriptions = new Map<string, string[]>()
 
   /**
    * Registered custom commands per clientId.
@@ -238,6 +243,13 @@ export default class Server {
           const message = JSON.parse(incoming.toString())
           repair(message)
           const { type, important, payload, deltaTime = 0, diff } = message
+
+          // the desktop app renders these, so one without a list of changes would crash it
+          if (type === "state.values.change") {
+            const changes = payload?.changes
+            if (!Array.isArray(changes) || !changes.every((c) => c && typeof c === "object")) return
+          }
+
           this.messageId++
 
           const fullCommand: Command = {
@@ -313,6 +325,11 @@ export default class Server {
             // then trigger the connection
             this.connections.push(connection)
             this.emitter.emit("connectionEstablished", connection)
+
+            // send this app its subscriptions, now that we know which one it is
+            const paths = this.clientSubscriptions.get(connectionClientId) ?? this.subscriptions
+            this.clientSubscriptions.set(connectionClientId, paths)
+            this.send("state.values.subscribe", { paths }, connectionClientId)
           }
 
           // track custom command registrations
@@ -347,9 +364,6 @@ export default class Server {
           console.log("ERR", error)
         }
       })
-
-      // resend the subscriptions to the client upon connecting
-      this.stateValuesSendSubscriptions()
     })
 
     // trigger the start message
@@ -389,7 +403,11 @@ export default class Server {
     // Remember what was asked for, so apps get the same list when they reconnect. What they report
     // back can't be used: wildcards come back expanded, and an empty list isn't reported at all.
     if (type === "state.values.subscribe" && Array.isArray(payload?.paths)) {
-      this.subscriptions = [...payload.paths]
+      // the complete state is stored as an empty path
+      this.subscriptions = payload.paths.map((path: string) => (path === "*" ? "" : path))
+
+      const clientIds = clientId ? [clientId] : Array.from(this.clientSubscriptions.keys())
+      clientIds.forEach((id) => this.clientSubscriptions.set(id, this.subscriptions))
     }
 
     this.wss.clients.forEach((client: ClientSocket) => {
