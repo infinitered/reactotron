@@ -1,7 +1,7 @@
 {
   "name": "reactotron-app",
   "productName": "Reactotron",
-  "version": "4.2.3",
+  "version": "4.2.4",
   "description": "A desktop app for inspecting your React JS and React Native projects. macOS, Linux, and Windows",
   "author": {
     "name": "Infinite Red",
