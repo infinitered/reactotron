@@ -428,24 +428,18 @@ export function createRedactor(
               parsed
             )
           )
-        } else if (cmd.type === "display") {
-          redactMmkvDisplay(payload, redactedPayload, parsed)
         }
       }
 
       // A rule can also be written against the whole command, such as "payload.message.pin".
-      // `redactWithParsed(cmd, parsed)` is the base so whole-command patterns still apply; the
-      // payload/diff redactions merge over it so partial string masks are not overwritten.
-      const redactedCmd = redactWithParsed(cmd, parsed)
-      if (!isObject(redactedCmd)) return redactedCmd as Command
-      const result: Record<string, unknown> = { ...redactedCmd }
-      if ("diff" in redactedCmd) {
-        result.diff = mergeMasks(redactedCmd.diff, redactDiff(cmd.diff, parsed))
+      const result = mergeMasks(
+        { ...cmd, diff: redactDiff(cmd.diff, parsed), payload: redactedPayload },
+        redactWithParsed(cmd, parsed)
+      ) as Command
+      if (cmd.type === "display" && isObject(payload) && isObject(result.payload)) {
+        redactMmkvDisplay(payload, result.payload, parsed)
       }
-      if ("payload" in redactedCmd) {
-        result.payload = mergeMasks(redactedCmd.payload, redactedPayload)
-      }
-      return result as unknown as Command
+      return result
     },
   }
 }
@@ -615,14 +609,15 @@ function redactObject(
   const trackPaths = ctx.parsed.trackPaths
 
   for (const [key, value] of Object.entries(obj)) {
+    const safeKey = ctx.jsonStringDepth ? redactText(key, ctx.parsed) : key
     // Common case first — most keys aren't path-pattern matches.
     if (sensitiveKeysLower.has(key.toLowerCase())) {
-      result[key] = REDACTED
+      result[safeKey] = REDACTED
       continue
     }
 
     const childPath = trackPaths ? joinPath(currentPath, key) : ""
-    result[key] = trackPaths && matchesStatePath(childPath, ctx.parsed.statePathPatterns)
+    result[safeKey] = trackPaths && matchesStatePath(childPath, ctx.parsed.statePathPatterns)
       ? REDACTED
       : redactValue(value, ctx, childPath)
   }
@@ -632,28 +627,31 @@ function redactObject(
 }
 
 function redactStringValue(value: string, ctx: RedactionContext): string {
-  const { sensitiveKeysLower, valueRegexes, trackPaths } = ctx.parsed
-
   // Detect JSON strings and redact their contents by parsing → redacting → re-stringifying.
   // Guarded by depth limit (nested JSON.stringify layers) and size limit (avoid parsing huge strings).
   const trimmed = value.trim()
-  if ((trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"))) {
-    if (value.length > MAX_JSON_PARSE_LENGTH) {
-      // Key and path rules cannot check it, so none of it can be shown.
-      if ((sensitiveKeysLower.size > 0 || trackPaths) && JSON_START_RE.test(trimmed)) return REDACTED
-    } else if (ctx.jsonStringDepth < MAX_JSON_STRING_DEPTH) {
-      try {
-        const parsed = JSON.parse(value)
-        if (typeof parsed === "object" && parsed !== null) {
-          const innerCtx = makeContext(ctx.parsed, ctx.jsonStringDepth + 1)
-          return JSON.stringify(redactValue(parsed, innerCtx, ""))
-        }
-      } catch {
-        // Not valid JSON — fall through to other redaction strategies
-      }
+  if (
+    value.length <= MAX_JSON_PARSE_LENGTH &&
+    ctx.jsonStringDepth < MAX_JSON_STRING_DEPTH &&
+    ((trimmed.startsWith("{") && trimmed.endsWith("}")) ||
+      (trimmed.startsWith("[") && trimmed.endsWith("]")))
+  ) {
+    try {
+      const parsed = JSON.parse(value)
+      const innerCtx = makeContext(ctx.parsed, ctx.jsonStringDepth + 1)
+      return JSON.stringify(redactValue(parsed, innerCtx, ""))
+    } catch {
+      // Truncated or deeply nested JSON can still contain sensitive fields.
     }
   }
 
+  if ((ctx.parsed.sensitiveKeysLower.size > 0 || ctx.parsed.trackPaths) && JSON_START_RE.test(trimmed)) {
+    return REDACTED
+  }
+  return redactText(value, ctx.parsed)
+}
+
+function redactText(value: string, { sensitiveKeysLower, valueRegexes }: ParsedRules): string {
   const paramRanges =
     sensitiveKeysLower.size > 0 && value.includes("=") ? findParamRanges(value, sensitiveKeysLower) : []
   let ranges = paramRanges.concat(findPatternRanges(value, valueRegexes))
@@ -868,48 +866,44 @@ function redactMmkvDisplay(
   redactedPayload: Record<string, any>,
   parsed: ParsedRules
 ): void {
-  if (
-    payload.name !== "MMKV" ||
-    !isObject(payload.value) ||
-    typeof payload.value.key !== "string"
-  ) {
+  if (payload.name !== "MMKV") return
+
+  const { value: entry, preview } = payload
+  if (!isObject(entry) || typeof entry.key !== "string") {
+    if ("value" in payload) redactedPayload.value = REDACTED
+    if ("preview" in payload) redactedPayload.preview = REDACTED
     return
   }
 
-  const key = payload.value.key
-  const hasValue = "value" in payload.value && payload.value.value !== undefined
-  const isSensitiveKey = storageKeyIsSensitive(key, parsed.sensitiveKeysLower)
-  const setPrefix = `Set "${key}" to `
-  const safePrefix = `Set "${redactStringValue(key, makeContext(parsed))}" to `
-
-  if (isSensitiveKey && hasValue && isObject(redactedPayload.value)) {
-    redactedPayload.value = { ...redactedPayload.value, value: REDACTED }
+  const { key, value } = entry
+  const safeEntry = redactedPayload.value
+  if (
+    isObject(safeEntry) &&
+    value !== undefined &&
+    storageKeyIsSensitive(key, parsed.sensitiveKeysLower)
+  ) {
+    safeEntry.value = REDACTED
   }
 
-  if (typeof payload.preview === "string" && redactedPayload.preview !== REDACTED) {
-    if (payload.preview.startsWith(setPrefix)) {
-      if (
-        isSensitiveKey ||
-        redactedPayload.value === REDACTED ||
-        (isObject(redactedPayload.value) && redactedPayload.value.value === REDACTED)
-      ) {
-        redactedPayload.preview = `${safePrefix}${REDACTED}`
-      } else {
-        const redactedSuffix = redactStringValue(
-          payload.preview.slice(setPrefix.length),
-          makeContext(parsed)
-        )
-        redactedPayload.preview = `${safePrefix}${redactedSuffix}`
-      }
-    } else if (
-      isSensitiveKey &&
-      hasValue &&
-      payload.preview !== `Deleted "${key}"` &&
-      payload.preview !== `Updated "${key}" (non-string value)`
-    ) {
-      // An unrecognized preview on a sensitive key may carry the value; fail closed.
-      redactedPayload.preview = REDACTED
-    }
+  if (preview == null || redactedPayload.preview === REDACTED) return
+
+  // Only rebuild known previews from fields masked at both path roots.
+  const safeKey = isObject(safeEntry) ? safeEntry.key : REDACTED
+  let safePreview = REDACTED
+  if (preview === `Deleted "${key}"`) {
+    safePreview = `Deleted "${safeKey}"`
+  } else if (preview === `Updated "${key}" (non-string value)`) {
+    safePreview = `Updated "${safeKey}" (non-string value)`
+  } else if (typeof preview === "string" && preview.startsWith(`Set "${key}" to `)) {
+    const matchesValue =
+      value !== undefined && !isObject(value) && preview === `Set "${key}" to ${value}`
+    const safeValue = matchesValue && isObject(safeEntry) ? safeEntry.value : REDACTED
+    safePreview = `Set "${safeKey}" to ${safeValue}`
+  }
+
+  // A pattern can span the prefix and value. Never undo a mask on the full preview.
+  if (safePreview !== preview && safePreview !== redactedPayload.preview) {
+    redactedPayload.preview = redactedPayload.preview === preview ? safePreview : REDACTED
   }
 }
 
