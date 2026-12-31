@@ -2,6 +2,8 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+### [4.0.2](https://github.com/infinitered/reactotron/compare/reactotron-mst@4.0.1...reactotron-mst@4.0.2) (2026-12-31)
+
 ### [4.0.1](https://github.com/infinitered/reactotron/compare/reactotron-mst@4.0.0...reactotron-mst@4.0.1) (2026-12-31)
 
 
