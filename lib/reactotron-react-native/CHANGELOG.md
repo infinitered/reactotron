@@ -2,6 +2,13 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+### [6.0.3](https://github.com/infinitered/reactotron/compare/reactotron-react-native@6.0.2...reactotron-react-native@6.0.3) (2026-12-31)
+
+
+### Bug Fixes
+
+* **reactotron-react-native:** pick up the latest core-client fixes ([7178ec6](https://github.com/infinitered/reactotron/commit/7178ec67fdf0751edf2b6b4a8bd39b6542240f7b))
+
 ### [6.0.2](https://github.com/infinitered/reactotron/compare/reactotron-react-native@6.0.1...reactotron-react-native@6.0.2) (2026-12-31)
 
 
