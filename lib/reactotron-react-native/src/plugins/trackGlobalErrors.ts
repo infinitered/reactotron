@@ -64,6 +64,34 @@ const objectifyError = (error: Error) => {
   return objectifiedError
 }
 
+const attempt = <T>(read: () => T): T | undefined => {
+  try {
+    return read()
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Anything can be thrown, so this must never throw into the app being debugged. Objects are sent as
+ * plain JSON because MCP redaction can only match key names in a string that parses.
+ */
+const toReportableError = (error: unknown): ReportableError => {
+  const message = attempt(() => (error as ReportableError).message)
+  const stack = attempt(() => (error as ReportableError).stack)
+  if (typeof message === "string") return { message, stack }
+
+  return {
+    message:
+      attempt(() =>
+        typeof error === "object" && !(error instanceof Error) ? JSON.stringify(error) : undefined
+      ) ??
+      attempt(() => String(error)) ??
+      "Unable to read the reported value",
+    stack: typeof stack === "string" || Array.isArray(stack) ? stack : undefined,
+  }
+}
+
 // const reactNativeFrameFinder = frame => contains('/node_modules/react-native/', frame.fileName)
 
 /**
@@ -80,7 +108,7 @@ const trackGlobalErrors = (options?: TrackGlobalErrorsOptions) => (reactotron: R
   // manually fire an error
   // `unknown` so a caught value can be passed straight in
   function reportError(error: unknown) {
-    const reportable = error as ReportableError
+    const reportable = toReportableError(error)
     try {
       if (!parseErrorStack) {
         const parseErrorStackModule = require("react-native/Libraries/Core/Devtools/parseErrorStack")
