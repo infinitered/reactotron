@@ -72,7 +72,7 @@
     "typecheck": "npx nx run-many --target typecheck",
     "format:write": "npx nx run-many --target format:write",
     "format:check": "npx nx run-many --target format:check",
-    "release:tags": "npx nx affected --target version --base $CIRCLE_BRANCH~1 --head $CIRCLE_BRANCH --parallel=1",
+    "release:tags": "npx nx run-many --target version --parallel=1",
     "release:tags:local": "CIRCLE_BRANCH=$(git branch --show-current) yarn release:tags",
     "release:artifacts": "zx scripts/release.artifacts.mjs",
     "release:tags:push": "zx scripts/release.tags.push.mjs",
