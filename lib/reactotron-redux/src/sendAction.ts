@@ -1,9 +1,15 @@
+import type { Difference } from "microdiff"
 import type { ReactotronCore } from "reactotron-core-client"
 
 export default function createSendAction<Client extends ReactotronCore = ReactotronCore>(
   reactotron: Client
 ) {
-  return (action: { type: any }, ms: number, important = false, diff?: any) => {
+  return (
+    action: { type: string | symbol },
+    ms: number,
+    important = false,
+    diff?: Difference[]
+  ) => {
     // let's call the type, name because that's "generic" name in Reactotron
     let { type: name } = action
 

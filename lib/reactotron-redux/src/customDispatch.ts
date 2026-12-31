@@ -1,11 +1,11 @@
 import diff from "microdiff"
+import type { Store } from "redux"
 
 import { PluginConfig } from "./pluginConfig"
 
 export default function createCustomDispatch(
   reactotron: any,
-  // eslint-disable-next-line @typescript-eslint/ban-types
-  store: { dispatch: Function; getState?: Function },
+  store: Pick<Store, "dispatch"> & Partial<Pick<Store, "getState">>,
   pluginConfig: PluginConfig
 ) {
   const exceptions = [pluginConfig.restoreActionType, ...(pluginConfig.except || [])]

@@ -45,9 +45,9 @@ export type StateResponsePlugin = ReturnType<typeof stateResponse>
 
 export default stateResponse
 
-export const hasStateResponsePlugin = (
-  reactotron: ReactotronCore
-): reactotron is ReactotronCore & InferFeatures<ReactotronCore, ReturnType<typeof stateResponse>> =>
+export const hasStateResponsePlugin = <Client extends ReactotronCore>(
+  reactotron: Client
+): reactotron is Client & InferFeatures<ReactotronCore, StateResponsePlugin> =>
   reactotron &&
   "stateActionComplete" in reactotron &&
   typeof reactotron.stateActionComplete === "function" &&
@@ -60,10 +60,9 @@ export const hasStateResponsePlugin = (
   "stateBackupResponse" in reactotron &&
   typeof reactotron.stateBackupResponse === "function"
 
-export const assertHasStateResponsePlugin = (
-  reactotron: ReactotronCore
-): asserts reactotron is ReactotronCore &
-  InferFeatures<ReactotronCore, ReturnType<typeof stateResponse>> => {
+export const assertHasStateResponsePlugin = <Client extends ReactotronCore>(
+  reactotron: Client
+): asserts reactotron is Client & InferFeatures<ReactotronCore, StateResponsePlugin> => {
   if (!hasStateResponsePlugin(reactotron)) {
     throw new Error(
       "This Reactotron client has not had the state responses plugin applied to it. Make sure that you add `use(stateResponse())` before adding this plugin."

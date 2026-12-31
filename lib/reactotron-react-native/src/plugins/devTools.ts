@@ -1,5 +1,6 @@
 import { Platform, TurboModuleRegistry } from "react-native"
 import type { ReactotronCore, Plugin } from "reactotron-core-client"
+import type { Command } from "reactotron-core-contract"
 import type { Spec } from "react-native/Libraries/NativeModules/specs/NativeDevMenu"
 
 /**
@@ -51,7 +52,7 @@ const getDevMenu = (): Spec => {
 
 const devTools = () => () => {
   return {
-    onCommand: (command) => {
+    onCommand: (command: Command) => {
       if (command.type !== "devtools.open" && command.type !== "devtools.reload") return
 
       if (command.type === "devtools.open") {

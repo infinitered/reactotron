@@ -1,4 +1,5 @@
 import type { ReactotronCore, Plugin } from "reactotron-core-client"
+import type { Command } from "reactotron-core-contract"
 
 export interface OpenInEditorOptions {
   url?: string
@@ -14,7 +15,7 @@ const openInEditor =
     const options = Object.assign({}, DEFAULTS, pluginConfig)
 
     return {
-      onCommand: (command) => {
+      onCommand: (command: Command) => {
         if (command.type !== "editor.open") return
         const { payload } = command
         const { file, lineNumber } = payload

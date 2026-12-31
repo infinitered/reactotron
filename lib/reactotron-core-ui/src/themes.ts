@@ -28,9 +28,7 @@ interface ReactotronTheme {
   warning: string
 }
 
-const colorSchemes = ["dark", "light"] as const
-
-type ColorScheme = (typeof colorSchemes)[number]
+type ColorScheme = "dark" | "light"
 
 const themes: Record<ColorScheme, ReactotronTheme> = {
   dark: {
