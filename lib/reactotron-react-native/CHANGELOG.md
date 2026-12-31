@@ -2,6 +2,16 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+### [6.0.2](https://github.com/infinitered/reactotron/compare/reactotron-react-native@6.0.1...reactotron-react-native@6.0.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* **reactotron-react-native:** make every published declaration compile ([98fa048](https://github.com/infinitered/reactotron/commit/98fa0482e47c25f64d2bcb03fbd37368e6149e96))
+* **reactotron-react-native:** publish type declarations that resolve ([15bedd3](https://github.com/infinitered/reactotron/commit/15bedd3d6ca7cac59479fbe559b0ef24f11b1747))
+* **reactotron-react-native:** report caught values that have no message ([1080a3c](https://github.com/infinitered/reactotron/commit/1080a3ce6404e0617cdb938a8648e00733644689))
+* report real versions and survive bad input and reconnects ([eba0327](https://github.com/infinitered/reactotron/commit/eba0327ec90775847dfd0f662091a604a33d73e8))
+
 ### [6.0.1](https://github.com/infinitered/reactotron/compare/reactotron-react-native@6.0.0...reactotron-react-native@6.0.1) (2026-12-31)
 
 
