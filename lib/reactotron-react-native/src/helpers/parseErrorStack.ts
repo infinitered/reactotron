@@ -1,6 +1,20 @@
-// eslint-disable-next-line import/namespace
-import type { StackFrame } from "react-native/Libraries/Core/NativeExceptionsManager"
-import type { HermesParsedStack } from "react-native/Libraries/Core/Devtools/parseHermesStack"
+// React Native only publishes types for these behind deep imports that a consuming project can't
+// resolve with default settings, so they're declared here.
+
+/** @see https://github.com/facebook/react-native/blob/v0.72.1/packages/react-native/Libraries/Core/NativeExceptionsManager.js */
+export interface StackFrame {
+  column: number | null | undefined
+  file: string | null | undefined
+  lineNumber: number | null | undefined
+  methodName: string
+  collapse?: boolean
+}
+
+/** @see https://github.com/facebook/react-native/blob/v0.72.1/packages/react-native/Libraries/Core/Devtools/parseHermesStack.js */
+export interface HermesParsedStack {
+  message: string
+  entries: readonly unknown[]
+}
 
 // Fixing react-native/Libraries/Core/Devtools/symbolicateStackTrace
 // since the native type definitions are wrong lol

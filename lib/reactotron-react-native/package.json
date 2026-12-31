@@ -149,7 +149,12 @@
           "configFile": "../../scripts/babel.build.js"
         }
       ],
-      "typescript"
+      [
+        "typescript",
+        {
+          "project": "tsconfig.build.json"
+        }
+      ]
     ]
   }
 }

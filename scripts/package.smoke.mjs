@@ -8,6 +8,7 @@
  */
 import "zx/globals"
 import { fileURLToPath } from "url"
+import { build } from "esbuild"
 import { getPort } from "get-port-please"
 import ts from "typescript"
 import { getWorkspaceList } from "./tools/workspace.mjs"
@@ -87,8 +88,22 @@ for (const { name, installPath, packageJson } of packages) {
 
   await check(`${name} loads with require()`, () => $`node -e ${`require("${name}")`}`)
 
-  if (packageJson.module && !BUNDLER_ONLY_ESM.includes(name)) {
-    const entry = path.join(installPath, packageJson.module)
+  const entry = packageJson.module && path.join(installPath, packageJson.module)
+  if (BUNDLER_ONLY_ESM.includes(name)) {
+    // Node can't import these directly, so resolve every import the way an app's bundler would
+    await check(`${name} bundles from its ES module build`, () => {
+      return build({
+        entryPoints: [entry],
+        bundle: true,
+        write: false,
+        format: "esm",
+        platform: "browser",
+        logLevel: "silent",
+        // TypeScript builds leave these out of the output, but esbuild would look for them
+        loader: { ".png": "empty", ".svg": "empty" },
+      })
+    })
+  } else if (entry) {
     await check(`${name} loads its ES module build`, () => {
       return $`node --input-type=module -e ${`await import(${JSON.stringify(entry)})`}`
     })
@@ -140,7 +155,11 @@ await check("the published types compile in a consuming project", async () => {
   const smokeDir = await fs.realpath(SMOKE_DIR)
   const consumer = path.join(smokeDir, "consumer.ts")
   await fs.writeFile(consumer, [...imports, ...uses].join("\n"))
-  const program = ts.createProgram([consumer], {
+  const declarations = await glob(
+    packages.map(({ name }) => path.join(smokeDir, "node_modules", name, "dist/**/*.d.ts")),
+    { dot: true, followSymbolicLinks: false }
+  )
+  const program = ts.createProgram([consumer, ...declarations], {
     module: ts.ModuleKind.ES2020,
     moduleResolution: ts.ModuleResolutionKind.Bundler,
     target: ts.ScriptTarget.ES2020,
