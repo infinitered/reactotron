@@ -43,7 +43,7 @@
   },
   "dependencies": {
     "reactotron-core-client": "workspace:*",
-    "stacktrace-js": "2.0.1"
+    "stacktrace-js": "2.0.2"
   },
   "devDependencies": {
     "@babel/core": "^7.23.2",
