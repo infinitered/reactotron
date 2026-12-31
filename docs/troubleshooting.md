@@ -6,6 +6,10 @@ sidebar_position: 999
 
 Here are some notes about common things that go off the rails.
 
+## The Beginning of the Timeline Is Missing
+
+While your app isn't connected to Reactotron, the client holds up to 5 million characters of messages and sends them when it connects. If your app logs more than that, the client drops the oldest messages. A warning in the timeline tells you how many.
+
 ## React Native iOS
 
 #### Tethered and Can't Connect?

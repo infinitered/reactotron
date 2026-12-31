@@ -155,6 +155,26 @@ type ReservedKeys = (typeof reservedFeatures)[number]
 const isReservedFeature = (value: string): value is ReservedKeys =>
   reservedFeatures.some((res) => res === value)
 
+/**
+ * How many characters of serialized messages we hold while we can't send them. An app can run for
+ * hours without Reactotron, so the queue has to stop growing at some point.
+ *
+ * OkHttp, which React Native uses on Android, closes a socket that has more than 16 MiB waiting to
+ * be sent. 5 million characters are at most 15 MB of UTF-8.
+ */
+const SEND_QUEUE_LIMIT = 5 * 1000 * 1000
+
+/**
+ * What we trim the queue to once it is over the limit. Leaving some room means that we don't have
+ * to trim it again on the next message.
+ */
+const SEND_QUEUE_TRIM_TO = 4.5 * 1000 * 1000
+
+interface QueuedMessage {
+  type: CommandTypeKey
+  data: string
+}
+
 function emptyPromise() {
   return Promise.resolve("")
 }
@@ -183,7 +203,17 @@ export class ReactotronImpl
   /**
    * Messages that need to be sent.
    */
-  sendQueue: string[] = []
+  sendQueue: QueuedMessage[] = []
+
+  /**
+   * The number of characters in the send queue.
+   */
+  sendQueueSize = 0
+
+  /**
+   * How many messages we dropped from the send queue since the last time it was flushed.
+   */
+  droppedMessageCount = 0
 
   /**
    * Are we ready to start communicating?
@@ -296,12 +326,7 @@ export class ReactotronImpl
           ...(mcpRedaction ? { mcpRedaction } : {}),
         })
 
-        // flush the send queue
-        while (this.sendQueue.length > 0) {
-          const h = this.sendQueue[0]
-          this.sendQueue = this.sendQueue.slice(1)
-          this.socket.send(h)
-        }
+        this.flushSendQueue()
       })
     }
 
@@ -412,8 +437,52 @@ export class ReactotronImpl
       }
     } else {
       // queue it up until we can connect
-      this.sendQueue.push(serializedMessage)
+      this.sendQueue.push({ type, data: serializedMessage })
+      this.sendQueueSize += serializedMessage.length
+      if (this.sendQueueSize > SEND_QUEUE_LIMIT) this.trimSendQueue()
     }
+  }
+
+  /**
+   * Drops the oldest messages from the send queue. The newest message always stays, and so do the
+   * custom commands: apps register them once, so they would be missing for the whole session.
+   */
+  private trimSendQueue() {
+    const newest = this.sendQueue[this.sendQueue.length - 1]
+
+    this.sendQueue = this.sendQueue.filter((message) => {
+      if (
+        this.sendQueueSize <= SEND_QUEUE_TRIM_TO ||
+        message === newest ||
+        message.type === "customCommand.register" ||
+        message.type === "customCommand.unregister"
+      ) {
+        return true
+      }
+
+      this.sendQueueSize -= message.data.length
+      this.droppedMessageCount += 1
+      return false
+    })
+  }
+
+  /**
+   * Sends everything that was queued up while we weren't ready.
+   */
+  private flushSendQueue() {
+    // the intro didn't get through, so keep everything for the next connection
+    if (!this.isReady) return
+
+    if (this.droppedMessageCount > 0) {
+      const message = `Dropped the ${this.droppedMessageCount} oldest messages. The app sent more than Reactotron can hold while it isn't connected.`
+      this.droppedMessageCount = 0
+      this.send("log", { level: "warn", message }, true)
+    }
+
+    const queue = this.sendQueue
+    this.sendQueue = []
+    this.sendQueueSize = 0
+    queue.forEach(({ data }) => this.socket.send(data))
   }
 
   /**
