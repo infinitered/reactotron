@@ -2,6 +2,13 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+### [6.0.1](https://github.com/infinitered/reactotron/compare/reactotron-react-native@6.0.0...reactotron-react-native@6.0.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **reactotron-react-native:** prevent duplicate logs/errors on reconnect and fix networking bugs ([#1640](https://github.com/infinitered/reactotron/issues/1640)) ([ce4be11](https://github.com/infinitered/reactotron/commit/ce4be114fc8206ff2222dda583d67f46641e8dd7))
+
 ## [6.0.0](https://github.com/infinitered/reactotron/compare/reactotron-react-native@5.3.1...reactotron-react-native@6.0.0) (2026-12-29)
 
 
