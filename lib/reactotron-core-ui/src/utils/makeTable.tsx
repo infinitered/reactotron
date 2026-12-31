@@ -47,6 +47,8 @@ function textForValue(value: any) {
   if (value === null) return NULL_TEXT
   if (value === undefined) return UNDEFINED_TEXT
   if (typeof value === "boolean") return value ? TRUE_TEXT : FALSE_TEXT
+  // React throws on an object child
+  if (typeof value === "object") return JSON.stringify(value)
   return value
 }
 

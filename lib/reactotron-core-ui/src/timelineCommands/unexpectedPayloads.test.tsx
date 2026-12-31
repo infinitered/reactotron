@@ -7,6 +7,7 @@ import type { TimelineCommandPropsEx } from "./BaseCommand"
 import AsyncStorageMutationCommand from "./AsyncStorageMutationCommand"
 import ApiResponseCommand from "./ApiResponseCommand"
 import BenchmarkReportCommand from "./BenchmarkReportCommand"
+import ClientIntroCommand from "./ClientIntroCommand"
 import SagaTaskCompleteCommand from "./SagaTaskCompleteCommand"
 import StateValuesChangeCommand from "./StateValuesChangeCommand"
 
@@ -131,6 +132,17 @@ describe("timeline commands with unexpected payloads", () => {
 
     expectRenderedWithoutFallback("API RESPONSE (201)")
     expect(screen.getByText("POST /graphql GetUser")).toBeTruthy()
+  })
+
+  test("renders a connection with nested settings", () => {
+    renderCommand(ClientIntroCommand, "client.intro", {
+      name: "example-app",
+      mcpRedaction: { removeRules: { sensitiveKeys: ["authorization"] } },
+    })
+    fireEvent.click(screen.getByText("CONNECTION"))
+
+    expectRenderedWithoutFallback("CONNECTION")
+    expect(screen.getByText('{"removeRules":{"sensitiveKeys":["authorization"]}}')).toBeTruthy()
   })
 
   test("ignores non-object state subscription changes", () => {
