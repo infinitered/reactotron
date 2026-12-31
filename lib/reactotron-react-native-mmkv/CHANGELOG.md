@@ -2,6 +2,13 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+### [0.3.1](https://github.com/infinitered/reactotron/compare/reactotron-react-native-mmkv@0.3.0...reactotron-react-native-mmkv@0.3.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **reactotron-react-native-mmkv:** prevent duplicate logs and preserve typed values ([#1643](https://github.com/infinitered/reactotron/issues/1643)) ([82c62dc](https://github.com/infinitered/reactotron/commit/82c62dc2ed89d6bdedeec62efd70dc38bc65ac8f))
+
 ## [0.3.0](https://github.com/infinitered/reactotron/compare/reactotron-react-native-mmkv@0.2.9...reactotron-react-native-mmkv@0.3.0) (2026-12-29)
 
 
