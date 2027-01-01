@@ -46,23 +46,27 @@ const run = (command, args) => {
 }
 
 // Both Windows installers are per user, and use the same folder
-const windowsExecutable = () =>
-  path.join(process.env.LOCALAPPDATA ?? "", "Programs", "reactotron-app", "Reactotron.exe")
+const WINDOWS_EXECUTABLE = path.join(
+  process.env.LOCALAPPDATA ?? "",
+  "Programs",
+  "reactotron-app",
+  "Reactotron.exe"
+)
 
-/** Each one installs the file, and returns the path of the executable to launch. */
+/**
+ * Each one installs the file, and returns the path of the executable to launch.
+ * @type {Record<string, (file: string) => string>}
+ */
 const installers = {
-  /** @param {string} file */
   ".msi": (file) => {
     const log = path.join(OUTPUT_DIR, "msi.log")
     run("msiexec", ["/i", file, "/qn", "/norestart", "/l*v", log])
-    return windowsExecutable()
+    return WINDOWS_EXECUTABLE
   },
-  /** @param {string} file */
   ".exe": (file) => {
     run(file, ["/S"])
-    return windowsExecutable()
+    return WINDOWS_EXECUTABLE
   },
-  /** @param {string} file */
   ".deb": (file) => {
     // CI's image already has these, so the app would start there even if the package didn't ask
     const depends = execFileSync("dpkg-deb", ["-f", file, "Depends"], { encoding: "utf8" })
@@ -72,12 +76,10 @@ const installers = {
     run("sudo", ["apt-get", "install", "-y", file])
     return "/usr/bin/reactotron-app"
   },
-  /** @param {string} file */
   ".AppImage": (file) => {
     fs.chmodSync(file, 0o755)
     return file
   },
-  /** @param {string} file */
   ".dmg": (file) => {
     const volume = path.join(TEMP_DIR, "volume")
     const bundle = path.join(TEMP_DIR, "Reactotron.app")
@@ -122,6 +124,15 @@ async function isListening(port) {
 /** @type {import("node:child_process").ChildProcess | undefined} */
 let app
 
+const hasExited = () => app?.exitCode != null || Boolean(app?.signalCode)
+
+/** @param {string} what @param {unknown} [cause] */
+function assertRunning(what, cause) {
+  if (!hasExited()) return
+  const reason = app?.exitCode ?? app?.signalCode
+  throw new Error(`Reactotron exited (${reason}) while waiting for ${what}`, { cause })
+}
+
 /**
  * Repeats the check until it returns something truthy, and returns that. Fails if the app exits.
  * Each check must limit its own time, because the deadline only applies between checks.
@@ -138,10 +149,7 @@ async function waitFor(what, check) {
       cause = error
     }
     // After the check, so that a check that passes also means that the app is still running
-    if (app?.exitCode != null || app?.signalCode) {
-      const reason = app.exitCode ?? app.signalCode
-      throw new Error(`Reactotron exited (${reason}) while waiting for ${what}`, { cause })
-    }
+    assertRunning(what, cause)
     if (result) return result
     await sleep(500)
   }
@@ -189,28 +197,33 @@ async function captureWindow() {
   return true
 }
 
+function captureDesktop() {
+  if (process.platform === "linux") run("import", ["-window", "root", SCREENSHOT])
+  // Only in CI, because on someone's own Mac it asks for permission and captures their desktop
+  if (process.platform === "darwin" && process.env.CI) run("screencapture", ["-x", SCREENSHOT])
+  if (process.platform === "win32") {
+    const script = `
+      Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+      $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+      $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+      $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+      $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+      $bitmap.Save('${SCREENSHOT}')`
+    run("powershell", ["-NoProfile", "-Command", script])
+  }
+}
+
 async function captureFailure() {
-  try {
-    // Until the app is launched, anything on the DevTools port belongs to another program
-    if (!app) throw new Error("The app was not launched")
-    await captureWindow()
-  } catch (error) {
-    // Without a window there can still be an installer or crash dialog on the desktop
-    console.warn(`Could not capture the app's window: ${error.message}`)
-    if (process.platform === "linux") run("import", ["-window", "root", SCREENSHOT])
-    // Only in CI, because on someone's own Mac it asks for permission and captures their desktop
-    if (process.platform === "darwin" && process.env.CI) run("screencapture", ["-x", SCREENSHOT])
-    if (process.platform === "win32") {
-      const script = `
-        Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-        $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-        $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
-        $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-        $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
-        $bitmap.Save('${SCREENSHOT}')`
-      run("powershell", ["-NoProfile", "-Command", script])
+  // Until the app is launched, anything on the DevTools port belongs to another program
+  if (app) {
+    try {
+      return await captureWindow()
+    } catch (error) {
+      console.warn(`Could not capture the app's window: ${error.message}`)
     }
   }
+  // Without a window there can still be an installer or crash dialog on the desktop
+  captureDesktop()
 }
 
 async function smokeTest() {
@@ -266,20 +279,16 @@ async function smokeTest() {
   // The client must still be connected here, because disconnecting it clears the Timeline
   await waitFor("a screenshot", captureWindow)
   // Catches a crash right after the log or the screenshot
-  await waitFor("the app to keep running", () => sleep(2000, true))
+  await sleep(2000)
+  assertRunning("the app to keep running")
 }
 
 async function stopApp() {
-  if (!app?.pid || app.exitCode !== null || app.signalCode) return
+  if (!app?.pid || hasExited()) return
   const exited = once(app, "exit")
   if (process.platform === "win32") run("taskkill", ["/pid", `${app.pid}`, "/T", "/F"])
   else process.kill(-app.pid)
   await Promise.race([exited, sleep(10 * 1000)])
-}
-
-async function removeTempDir() {
-  // The app's helper processes can hold on to its files for a moment after it exits
-  fs.rmSync(TEMP_DIR, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 }
 
 fs.rmSync(OUTPUT_DIR, { recursive: true, force: true })
@@ -295,7 +304,11 @@ try {
   await captureFailure().catch((error) => console.warn(error))
 }
 
-for (const cleanup of [stopApp, removeTempDir]) {
-  await cleanup().catch((error) => console.warn(error))
+await stopApp().catch((error) => console.warn(error))
+try {
+  // The app's helper processes can hold on to its files for a moment after it exits
+  fs.rmSync(TEMP_DIR, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+} catch (error) {
+  console.warn(error)
 }
 process.exit(exitCode)
