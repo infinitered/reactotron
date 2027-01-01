@@ -2,6 +2,13 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+### [4.2.6](https://github.com/infinitered/reactotron/compare/reactotron-app@4.2.5...reactotron-app@4.2.6) (2027-01-01)
+
+
+### Bug Fixes
+
+* **reactotron-app:** smoke test installers and declare deb libraries ([#1652](https://github.com/infinitered/reactotron/issues/1652)) ([4a00809](https://github.com/infinitered/reactotron/commit/4a00809eda3ca5d281ceb5d524b0326fcd3f964d))
+
 ### [4.2.5](https://github.com/infinitered/reactotron/compare/reactotron-app@4.2.4...reactotron-app@4.2.5) (2027-01-01)
 
 
