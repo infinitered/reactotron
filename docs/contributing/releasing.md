@@ -57,6 +57,7 @@ The app uses `electron-updater` with the `stable` channel (`build.publish` in `a
 - Only a `reactotron-app` release can be "Latest". Library releases set `make_latest: "false"`.
 - Never attach `latest*.yml` files. Apps up to 4.2.5 read them, and would download and install the update without asking.
 - Windows auto-update is off: `release.artifacts.js` skips `stable.yml`.
+- `.deb` and `.rpm` installs must never update themselves. `electron-updater` installs them as root from a user-writable cache, so `src/main/index.ts` skips the check outside an AppImage.
 
 To roll back a bad release, delete its `stable-*.yml` files to stop new downloads, then release a higher version. Updates that are already downloaded still install.
 
@@ -103,7 +104,7 @@ Once a new release tag is created, CircleCi will run a job to publish the artifa
 
 ### Desktop installer smoke tests
 
-On a `reactotron-app@*` tag, CircleCI tests the built installers before `release_app` publishes them. `release_app` requires every smoke job, so that tag's desktop release is not published if one of the tested installers doesn't install, start, report the right version, or show a log.
+On a `reactotron-app@*` tag, CircleCI tests the built installers before `release_app` creates the draft release. `release_app` requires every smoke job, so that tag gets no draft if one of the tested installers doesn't install, start, report the right version, or show a log.
 
 | Job                 | Installers          | Runs on                             |
 | ------------------- | ------------------- | ----------------------------------- |
@@ -133,7 +134,7 @@ A job that passes always stores that screenshot in its **Artifacts** tab. A job 
 3. If the installer is broken, push a fix to the release branch in a commit that [releases the app](#desktop-app-and-library-changes). The new version gets its own tag and its own smoke tests. Leave the failed tag without a GitHub release.
 4. If the smoke test itself is broken, a rerun uses the same code, and a fix to only CircleCI or the script creates no new tag. Land the fix along with a commit that releases the app.
 
-Before you rerun a failed release, check that no newer desktop version has shipped. GitHub marks the release that is published last as **Latest**, even if its version is older.
+Before you publish a draft from a rerun, check that no newer desktop version has shipped. The publish command marks that release as **Latest**, even if its version is older.
 
 To run the same test on a Mac, download a `.dmg` and quit Reactotron first. The script tests a temporary copy of the app, and also checks its signature and notarization:
 

@@ -11,7 +11,7 @@ Reactotron exists as a desktop application (written in electron) that communicat
 
 First, you'll need to install the Reactotron desktop application. On the [Releases](https://github.com/infinitered/reactotron/releases?q=reactotron-app&expanded=true) page, you will find `reactotron-app` release where you can download the latest version.
 
-On macOS and Linux, Reactotron checks for a new version at launch and asks before it downloads one. The update installs when you quit. Windows and snap installs don't update from inside the app, so download new versions from the Releases page. Version 4.2.5 and earlier can't update themselves either.
+On macOS, and on Linux with the AppImage, Reactotron checks for a new version at launch and asks before it downloads one. The update installs when you quit. Windows, `.deb`, `.rpm` and snap installs don't update from inside the app, so download new versions from the Releases page. Version 4.2.5 and earlier can't update themselves either.
 
 Once installed, you need to add the Reactotron client to your project. Follow one of these quick start guides to get Reactotron up and running in your project:
 

@@ -11,16 +11,19 @@ import { setupAndroidDeviceIPCCommands } from "./utils"
 
 const isDevelopment = process.env.NODE_ENV !== "production"
 
-// MSI installs have no NSIS uninstaller. Updating one would install a second copy.
+// MSI installs have no NSIS uninstaller. Updating one would run the NSIS installer over it.
 const isMsiInstall = () =>
   process.platform === "win32" &&
   !fs.existsSync(path.join(path.dirname(process.execPath), `Uninstall ${app.getName()}.exe`))
+
+// .deb and .rpm updates install as root from a user-writable cache, so only the AppImage updates.
+const isLinuxPackageInstall = () => process.platform === "linux" && !process.env.APPIMAGE
 
 class AppUpdater {
   constructor(window: BrowserWindow) {
     log.transports.file.level = "debug"
     autoUpdater.logger = log
-    if (isMsiInstall()) return
+    if (isMsiInstall() || isLinuxPackageInstall()) return
 
     autoUpdater.autoDownload = false
 
