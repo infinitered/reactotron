@@ -37,6 +37,31 @@ Artifacts from `lib` workspaces are published to npm.
 
 Artifacts from `app` workspaces are published to GitHub releases.
 
+### Publishing a Desktop Release
+
+CI creates each `reactotron-app` release as a draft. Publishing it ships the update to installed apps, so check the draft first:
+
+- `stable-mac.yml` and `stable-linux.yml` are attached.
+- Every `url` in those files matches an attached asset.
+
+Then publish it:
+
+```sh
+gh release edit 'reactotron-app@<version>' -R infinitered/reactotron --draft=false --latest
+```
+
+Leave off `--latest` for a beta or alpha.
+
+## Desktop Auto-Update
+
+The app uses `electron-updater` with the `stable` channel (`build.publish` in `apps/reactotron-app/package.json`). It reads the `stable-*.yml` file attached to the repo's "Latest" release.
+
+- Only a `reactotron-app` release can be "Latest". Library releases set `make_latest: "false"`.
+- Never attach `latest*.yml` files. Apps up to 4.2.5 read them, and would download and install the update without asking.
+- Windows auto-update is off: `release.artifacts.js` skips `stable.yml`.
+
+To roll back a bad release, delete its `stable-*.yml` files to stop new downloads, then release a higher version. Updates that are already downloaded still install.
+
 ## How Releases Are Implemented
 
 Releases are implemented using:

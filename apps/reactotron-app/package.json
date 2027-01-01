@@ -108,6 +108,12 @@
   "build": {
     "productName": "Reactotron",
     "appId": "com.reactotron.app",
+    "publish": {
+      "provider": "github",
+      "owner": "infinitered",
+      "repo": "reactotron",
+      "channel": "stable"
+    },
     "files": [
       "src/dist/",
       "src/app.html",
@@ -145,6 +151,9 @@
         "nsis",
         "msi"
       ]
+    },
+    "nsis": {
+      "artifactName": "${productName}.Setup.${version}.${ext}"
     },
     "linux": {
       "target": [

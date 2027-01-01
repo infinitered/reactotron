@@ -1,4 +1,5 @@
-import { app, BrowserWindow } from "electron"
+import { app, BrowserWindow, dialog, Notification } from "electron"
+import fs from "fs"
 import path from "path"
 import { format as formatUrl } from "url"
 import log from "electron-log"
@@ -10,11 +11,39 @@ import { setupAndroidDeviceIPCCommands } from "./utils"
 
 const isDevelopment = process.env.NODE_ENV !== "production"
 
+// MSI installs have no NSIS uninstaller. Updating one would install a second copy.
+const isMsiInstall = () =>
+  process.platform === "win32" &&
+  !fs.existsSync(path.join(path.dirname(process.execPath), `Uninstall ${app.getName()}.exe`))
+
 class AppUpdater {
-  constructor() {
+  constructor(window: BrowserWindow) {
     log.transports.file.level = "debug"
     autoUpdater.logger = log
-    autoUpdater.checkForUpdatesAndNotify()
+    if (isMsiInstall()) return
+
+    autoUpdater.autoDownload = false
+
+    autoUpdater.on("update-available", async ({ version }) => {
+      const { response } = await dialog.showMessageBox(window, {
+        type: "info",
+        message: `Reactotron ${version} is available`,
+        detail: "It installs when you quit Reactotron.",
+        buttons: ["Download", "Later"],
+        defaultId: 0,
+        cancelId: 1,
+      })
+      if (response === 0) autoUpdater.downloadUpdate().catch(log.error)
+    })
+
+    autoUpdater.on("update-downloaded", ({ version }) => {
+      new Notification({
+        title: `Reactotron ${version} is ready`,
+        body: "Quit Reactotron to install it.",
+      }).show()
+    })
+
+    autoUpdater.checkForUpdates().catch(log.error)
   }
 }
 
@@ -83,7 +112,7 @@ function createMainWindow() {
 
   createMenu(window, isDevelopment)
 
-  new AppUpdater() // eslint-disable-line no-new
+  new AppUpdater(window) // eslint-disable-line no-new
 
   return window
 }

@@ -1,6 +1,5 @@
 // @ts-check
 // #region Parse inputs
-const isCi = process.env.CI === "true"
 const [_NODE_PATH, _SCRIPT_PATH, ...args] = process.argv
 const [gitTag = ""] = args
 const [npmWorkspace, version] = gitTag.split("@")
@@ -50,15 +49,20 @@ const files = fs
   .readdirSync(folder)
   // check if file is a directory
   .filter((file) => !fs.lstatSync(path.join(folder, file)).isDirectory())
-  // filter out yaml files
-  .filter((file) => !file.endsWith(".yml"))
-  .filter((file) => !file.endsWith(".yaml"))
-  // filter out .blockmap files
-  .filter((file) => !file.endsWith(".blockmap"))
+  // filter out electron-builder's debug output
+  .filter((file) => !file.startsWith("builder-"))
+  // Windows auto-update is off until it is tested on Windows, so don't publish its metadata
+  .filter((file) => file !== "stable.yml")
   // filter out macOS AppleDouble sidecars before GitHub renames them on upload
   .filter((file) => !file.startsWith("._"))
 if (files.length === 0) {
   console.error(`Folder '${folder}' is empty`)
+  process.exit(1)
+}
+// Installed apps can't update from a release that is missing these
+const missing = ["stable-mac.yml", "stable-linux.yml"].filter((file) => !files.includes(file))
+if (missing.length > 0) {
+  console.error(`Missing update metadata: ${missing.join(", ")}`)
   process.exit(1)
 }
 console.log(`Found ${files.length} files to upload`)
@@ -167,6 +171,7 @@ const octokit = new Octokit({ auth: githubToken })
 
 const owner = "infinitered"
 const repo = "reactotron"
+const isPrerelease = gitTag.includes("beta") || gitTag.includes("alpha")
 
 ;(async () => {
   // Get the release by tag
@@ -177,8 +182,9 @@ const repo = "reactotron"
       tag_name: gitTag,
       name: gitTag,
       body: releaseNotes,
-      prerelease: gitTag.includes("beta") || gitTag.includes("alpha"),
-      draft: !isCi,
+      prerelease: isPrerelease,
+      // Publishing ships the update to installed apps, so a person must do it
+      draft: true,
       target_commitish: gitTag.includes("beta")
         ? "beta"
         : gitTag.includes("alpha")
@@ -212,6 +218,9 @@ const repo = "reactotron"
           process.exit(1)
         }
         console.log(`Successfully uploaded ${files.length} files`)
+        console.log(
+          `Check the draft, then publish it: gh release edit '${gitTag}' -R ${owner}/${repo} --draft=false${isPrerelease ? "" : " --latest"}`
+        )
         process.exit(0)
       })
     })

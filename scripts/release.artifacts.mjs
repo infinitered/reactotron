@@ -279,6 +279,8 @@ try {
         ? "alpha"
         : "master",
     draft: !isCi,
+    // The desktop app's updater reads the repo's "Latest" release, so a library must never take it
+    make_latest: "false",
   })
 
   console.log(`Created github release for '${gitTag}' at '${res.data.html_url}'`)
