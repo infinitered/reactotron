@@ -60,10 +60,29 @@ if (files.length === 0) {
   console.error(`Folder '${folder}' is empty`)
   process.exit(1)
 }
-const missing = ["stable-mac.yml", "stable-linux.yml"].filter((file) => !files.includes(file))
+const metadata = ["stable-mac.yml", "stable-linux.yml"]
+const missing = metadata.filter((file) => !files.includes(file))
 if (missing.length > 0) {
   console.error(`Missing update metadata: ${missing.join(", ")}`)
   process.exit(1)
+}
+const { YAML } = require("zx")
+for (const file of metadata) {
+  const update = YAML.parse(fs.readFileSync(path.join(folder, file), "utf8"))
+  if (!update?.files?.length) {
+    console.error(`No update files in ${file}`)
+    process.exit(1)
+  }
+  for (const { url } of update.files) {
+    if (!files.includes(url)) {
+      console.error(`${file} references a missing release asset: ${url}`)
+      process.exit(1)
+    }
+    if (!/^[\w-][\w.-]*[\w-]$/.test(url)) {
+      console.error(`GitHub may rename the asset '${url}' referenced by ${file}`)
+      process.exit(1)
+    }
+  }
 }
 console.log(`Found ${files.length} files to upload`)
 console.log(`Files: ${files.join(", ")}`)
@@ -173,8 +192,22 @@ const owner = "infinitered"
 const repo = "reactotron"
 
 ;(async () => {
-  // Get the release by tag
-  octokit.repos
+  // getReleaseByTag only finds published releases.
+  const pages = octokit.paginate.iterator(octokit.repos.listReleases, {
+    owner,
+    repo,
+    per_page: 100,
+  })
+  for await (const { data } of pages) {
+    const existing = data.find((release) => release.tag_name === gitTag)
+    if (!existing) continue
+    if (!existing.draft) throw new Error(`Release '${gitTag}' is already published`)
+    throw new Error(
+      `Draft '${gitTag}' already exists. If the upload failed, delete the incomplete draft, keep the tag, and rerun release_app.`
+    )
+  }
+
+  return octokit.repos
     .createRelease({
       owner,
       repo,
@@ -191,7 +224,7 @@ const repo = "reactotron"
           : "master",
     })
     .then(({ data: release }) => {
-      Promise.allSettled(
+      return Promise.allSettled(
         files.map((file) => {
           console.log(`Uploading '${file}'...`)
           return octokit.repos.uploadReleaseAsset({
@@ -223,9 +256,8 @@ const repo = "reactotron"
         process.exit(0)
       })
     })
-    .catch((err) => {
-      console.error(err)
-      process.exit(1)
-    })
-})()
+})().catch((err) => {
+  console.error(err)
+  process.exit(1)
+})
 // #endregion

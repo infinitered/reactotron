@@ -1,4 +1,5 @@
 import { app, autoUpdater as nativeUpdater, BrowserWindow, dialog, Notification } from "electron"
+import { once } from "events"
 import fs from "fs"
 import path from "path"
 import { format as formatUrl } from "url"
@@ -20,7 +21,7 @@ const isMsiInstall = () =>
 const isLinuxPackageInstall = () => process.platform === "linux" && !process.env.APPIMAGE
 
 class AppUpdater {
-  constructor(window: BrowserWindow) {
+  constructor() {
     log.transports.file.level = "debug"
     autoUpdater.logger = log
     if (isMsiInstall() || isLinuxPackageInstall()) return
@@ -28,6 +29,13 @@ class AppUpdater {
     autoUpdater.autoDownload = false
 
     autoUpdater.on("update-available", async ({ version }) => {
+      const window = mainWindow
+      if (!window || window.isDestroyed()) return
+      if (!window.isVisible()) {
+        await once(window, "show")
+        if (window.isDestroyed()) return
+      }
+
       const { response } = await dialog.showMessageBox(window, {
         type: "info",
         message: `Reactotron ${version} is available`,
@@ -121,8 +129,6 @@ function createMainWindow() {
 
   createMenu(window, isDevelopment)
 
-  new AppUpdater(window) // eslint-disable-line no-new
-
   return window
 }
 
@@ -137,8 +143,9 @@ app.on("activate", () => {
 })
 
 // create main BrowserWindow when electron is ready
-app.on("ready", () => {
+app.once("ready", () => {
   mainWindow = createMainWindow()
+  new AppUpdater() // eslint-disable-line no-new
   setupSubscriptionCopyMenu()
 
   // Sets up the electron IPC commands for android functionality on the Help screen.

@@ -39,12 +39,11 @@ Artifacts from `app` workspaces are published to GitHub releases.
 
 ### Publishing a Desktop Release
 
-CI creates each `reactotron-app` release as a draft. Publishing it ships the update to installed apps, so check the draft first:
+CI checks that every `url` in `stable-mac.yml` and `stable-linux.yml` matches a file it will upload. It then creates a draft and uploads the assets.
 
-- `stable-mac.yml` and `stable-linux.yml` are attached.
-- Every `url` in those files matches an attached asset.
+If an upload fails, delete the incomplete draft, keep the tag, and rerun `release_app`.
 
-Then publish it:
+Wait for `release_app` to pass before publishing the draft. Publishing ships the update to installed apps.
 
 ```sh
 gh release edit 'reactotron-app@<version>' -R infinitered/reactotron --draft=false --latest
