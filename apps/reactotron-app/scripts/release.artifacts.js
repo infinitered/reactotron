@@ -52,15 +52,13 @@ const files = fs
   .filter((file) => !file.startsWith("builder-"))
   // Older installed apps update without asking from latest*.yml, which a stale build can leave here
   .filter((file) => !/^latest.*\.yml$/.test(file))
-  // Windows auto-update is off until it is tested on Windows, so don't publish its metadata
-  .filter((file) => file !== "stable.yml")
   // filter out macOS AppleDouble sidecars before GitHub renames them on upload
   .filter((file) => !file.startsWith("._"))
 if (files.length === 0) {
   console.error(`Folder '${folder}' is empty`)
   process.exit(1)
 }
-const metadata = ["stable-mac.yml", "stable-linux.yml"]
+const metadata = ["stable-windows.yml", "stable-mac.yml", "stable-linux.yml"]
 const missing = metadata.filter((file) => !files.includes(file))
 if (missing.length > 0) {
   console.error(`Missing update metadata: ${missing.join(", ")}`)

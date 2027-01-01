@@ -150,7 +150,13 @@
       "target": [
         "nsis",
         "msi"
-      ]
+      ],
+      "publish": {
+        "provider": "github",
+        "owner": "infinitered",
+        "repo": "reactotron",
+        "channel": "stable-windows"
+      }
     },
     "nsis": {
       "artifactName": "${productName}.Setup.${version}.${ext}"

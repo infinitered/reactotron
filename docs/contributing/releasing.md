@@ -39,7 +39,7 @@ Artifacts from `app` workspaces are published to GitHub releases.
 
 ### Publishing a Desktop Release
 
-CI checks that every `url` in `stable-mac.yml` and `stable-linux.yml` matches a file it will upload. It then creates a draft and uploads the assets.
+CI checks that every `url` in `stable-windows.yml`, `stable-mac.yml` and `stable-linux.yml` matches a file it will upload. It then creates a draft and uploads the assets.
 
 If an upload fails, delete the incomplete draft, keep the tag, and rerun `release_app`.
 
@@ -51,14 +51,14 @@ gh release edit 'reactotron-app@<version>' -R infinitered/reactotron --draft=fal
 
 ## Desktop Auto-Update
 
-The app uses `electron-updater` with the `stable` channel (`build.publish` in `apps/reactotron-app/package.json`). It reads the `stable-*.yml` file attached to the repo's "Latest" release.
+The app uses `electron-updater` with the `stable` channel (`build.publish` in `apps/reactotron-app/package.json`). It reads its platform's `stable*.yml` file attached to the repo's "Latest" release.
 
 - Only a `reactotron-app` release can be "Latest". Library releases set `make_latest: "false"`.
 - Never attach `latest*.yml` files. Apps up to 4.2.6 read them, and would download and install the update without asking.
-- Windows auto-update is off: `release.artifacts.js` skips `stable.yml`.
+- Windows MSI installs must never update themselves, because the update is the setup `.exe`. `src/main/index.ts` skips the check when the NSIS uninstaller is missing.
 - `.deb` and `.rpm` installs must never update themselves. `electron-updater` installs them as root from a user-writable cache, so `src/main/index.ts` skips the check outside an AppImage.
 
-To roll back a bad release, delete its `stable-*.yml` files to stop new downloads, then release a higher version. Updates that are already downloaded still install.
+To roll back a bad release, delete its `stable*.yml` files to stop new downloads, then release a higher version. Updates that are already downloaded still install.
 
 ## How Releases Are Implemented
 
