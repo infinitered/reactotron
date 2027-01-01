@@ -24,7 +24,7 @@ async function setUp() {
   const second = await connectStore("second", 10)
 
   async function snapshot(clientId: string) {
-    const responses = () => received("state.backup.response").filter((c) => c.clientId === clientId)
+    const responses = () => received("state.backup.response", clientId)
     const before = responses().length
     relay.send("state.backup.request", {}, clientId)
     await until(() => responses().length > before)
@@ -71,8 +71,7 @@ test("unsubscribing one client keeps the same nested path live on the other", as
   const { relay, received, snapshot } = await setUp()
   const path = "counter.count"
   const clients = ["first", "second"]
-  const updates = (id: string) =>
-    received("state.values.change").filter((command) => command.clientId === id)
+  const updates = (id: string) => received("state.values.change", id)
   const update = (value: number) => ({ payload: { changes: [{ path, value }] } })
 
   relay.send("state.values.subscribe", { paths: [path] }, "first")

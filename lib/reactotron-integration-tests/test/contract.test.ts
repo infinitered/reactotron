@@ -37,6 +37,11 @@ test.each([
   ["a BigInt", BigInt("9007199254740993"), "9007199254740993"],
   ["a Map", new Map([["key", 0]]), [["key", 0]]],
   ["a Set", new Set([null, "a"]), [null, "a"]],
+  [
+    "an Error with an enumerable code",
+    Object.assign(new Error("Upload failed"), { code: "UPLOAD_FAILED" }),
+    { code: "UPLOAD_FAILED" },
+  ],
   ["an anonymous function", [() => {}], ["fn()"]],
   [
     "a named function",
@@ -59,12 +64,6 @@ test("a nested display preserves dates and marks circular references", async () 
   expect(await roundTrip(group)).toStrictEqual({
     items: [{ id: 7, created: "2025-01-02T01:04:05.000Z", group: " Circular Reference " }],
   })
-})
-
-test("a displayed Error exposes its enumerable fields", async () => {
-  const { roundTrip } = await setUp()
-  const error = Object.assign(new Error("Upload failed"), { code: "UPLOAD_FAILED" })
-  expect(await roundTrip(error)).toStrictEqual({ code: "UPLOAD_FAILED" })
 })
 
 test("an error log carries its message and stack", async () => {

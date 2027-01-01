@@ -28,7 +28,11 @@ export async function startRelay(port?: number) {
   relay.start()
   relays.push(relay)
 
-  const received = (type: string) => commands.filter((command) => command.type === type)
+  const received = (type: string, clientId?: string) =>
+    commands.filter(
+      (command) =>
+        command.type === type && (clientId === undefined || command.clientId === clientId)
+    )
   return { relay, commands, received, port: relay.options.port }
 }
 
