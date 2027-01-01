@@ -50,6 +50,8 @@ const files = fs
   // check if file is a directory
   .filter((file) => !fs.lstatSync(path.join(folder, file)).isDirectory())
   .filter((file) => !file.startsWith("builder-"))
+  // Older installed apps update without asking from latest*.yml, which a stale build can leave here
+  .filter((file) => !/^latest.*\.yml$/.test(file))
   // Windows auto-update is off until it is tested on Windows, so don't publish its metadata
   .filter((file) => file !== "stable.yml")
   // filter out macOS AppleDouble sidecars before GitHub renames them on upload

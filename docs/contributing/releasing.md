@@ -55,7 +55,7 @@ gh release edit 'reactotron-app@<version>' -R infinitered/reactotron --draft=fal
 The app uses `electron-updater` with the `stable` channel (`build.publish` in `apps/reactotron-app/package.json`). It reads the `stable-*.yml` file attached to the repo's "Latest" release.
 
 - Only a `reactotron-app` release can be "Latest". Library releases set `make_latest: "false"`.
-- Never attach `latest*.yml` files. Apps up to 4.2.5 read them, and would download and install the update without asking.
+- Never attach `latest*.yml` files. Apps up to 4.2.6 read them, and would download and install the update without asking.
 - Windows auto-update is off: `release.artifacts.js` skips `stable.yml`.
 - `.deb` and `.rpm` installs must never update themselves. `electron-updater` installs them as root from a user-writable cache, so `src/main/index.ts` skips the check outside an AppImage.
 
