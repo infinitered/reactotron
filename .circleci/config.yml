@@ -226,6 +226,23 @@ commands:
           destination: installer-smoke
 
 jobs:
+  timeline_smoke:
+    <<: *defaults
+    executor: *node_executor
+    steps:
+      - checkout
+      - install-packages
+      - run:
+          name: Install Xvfb and Electron libraries
+          command: |
+            sudo apt-get update
+            sudo apt-get install -y xvfb xauth libgbm1 libasound2 libgtk-3-0 libnss3
+      - run:
+          name: Exercise the Electron Timeline
+          command: xvfb-run -a yarn timeline:smoke
+      - store_artifacts:
+          path: node_modules/.cache/timeline-smoke
+          destination: timeline-smoke
   build_and_test:
     <<: *defaults
     executor: *node_executor
@@ -445,6 +462,12 @@ workflows:
         - true # Placeholder for correct YAML structure
     jobs:
       - trust_check:
+          filters:
+            branches:
+              ignore: *release_branch_names
+      - timeline_smoke:
+          requires:
+            - trust_check
           filters:
             branches:
               ignore: *release_branch_names
