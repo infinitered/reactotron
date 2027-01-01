@@ -2,6 +2,13 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+### [4.2.5](https://github.com/infinitered/reactotron/compare/reactotron-app@4.2.4...reactotron-app@4.2.5) (2027-01-01)
+
+
+### Bug Fixes
+
+* **reactotron-app:** release a desktop build with Windows installers ([aeb327b](https://github.com/infinitered/reactotron/commit/aeb327bc93a79a07203e7060c505be08939a41de))
+
 ### [4.2.4](https://github.com/infinitered/reactotron/compare/reactotron-app@4.2.3...reactotron-app@4.2.4) (2026-12-31)
 
 ### Dependency Updates
