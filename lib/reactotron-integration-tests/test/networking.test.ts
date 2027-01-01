@@ -1,11 +1,11 @@
 import { once } from "node:events"
 import { createServer } from "node:http"
 import { AddressInfo } from "node:net"
-import { FetchInterceptor } from "../../reactotron-react-native/src/fetch-interceptor"
-import networking from "../../reactotron-react-native/src/plugins/networking"
+import { FetchInterceptor } from "../../reactotron-react-native/dist/commonjs/fetch-interceptor"
+import networking from "../../reactotron-react-native/dist/commonjs/plugins/networking"
 import { cleanUp, connect, createApp, startRelay, until } from "./harness"
 
-jest.mock("../../reactotron-react-native/src/xhr-interceptor", () => ({
+jest.mock("../../reactotron-react-native/dist/commonjs/xhr-interceptor", () => ({
   XHRInterceptor: {
     setSendCallback: jest.fn(),
     setResponseCallback: jest.fn(),
@@ -17,6 +17,7 @@ const originalFetch = globalThis.fetch
 
 afterEach(() => {
   FetchInterceptor.disableInterception()
+  jest.clearAllMocks()
   cleanUp()
   expect(globalThis.fetch).toBe(originalFetch)
 })
@@ -43,9 +44,7 @@ test.each(["red boots", "blue shoes"])("reports the HTTP exchange for %s", async
     })
     expect(await response.json()).toEqual({ id: query })
 
-    await until(() => received("api.response").length > 0).catch(() => {
-      throw new Error(`Missing api.response for ${url}. Received ${JSON.stringify(commands)}`)
-    })
+    await until(() => received("api.response").length > 0)
     expect(received("api.response")).toMatchObject([
       {
         payload: {
@@ -59,6 +58,9 @@ test.each(["red boots", "blue shoes"])("reports the HTTP exchange for %s", async
         },
       },
     ])
+  } catch (error) {
+    console.error("Relay commands for", query, commands)
+    throw error
   } finally {
     server.close()
     server.closeAllConnections()
