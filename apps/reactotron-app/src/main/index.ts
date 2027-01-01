@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, Notification } from "electron"
+import { app, autoUpdater as nativeUpdater, BrowserWindow, dialog, Notification } from "electron"
 import fs from "fs"
 import path from "path"
 import { format as formatUrl } from "url"
@@ -37,10 +37,16 @@ class AppUpdater {
     })
 
     autoUpdater.on("update-downloaded", ({ version }) => {
-      new Notification({
-        title: `Reactotron ${version} is ready`,
-        body: "Quit Reactotron to install it.",
-      }).show()
+      const notify = () =>
+        new Notification({
+          title: `Reactotron ${version} is ready`,
+          body: "Quit Reactotron to install it.",
+        }).show()
+
+      // On macOS this fires before Squirrel.Mac stages the update, which can still fail. The native
+      // event fires once it is staged, but doesn't include the version.
+      if (process.platform === "darwin") nativeUpdater.once("update-downloaded", notify)
+      else notify()
     })
 
     autoUpdater.checkForUpdates().catch(log.error)

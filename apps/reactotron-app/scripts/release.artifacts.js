@@ -171,7 +171,6 @@ const octokit = new Octokit({ auth: githubToken })
 
 const owner = "infinitered"
 const repo = "reactotron"
-const isPrerelease = gitTag.includes("beta") || gitTag.includes("alpha")
 
 ;(async () => {
   // Get the release by tag
@@ -182,7 +181,7 @@ const isPrerelease = gitTag.includes("beta") || gitTag.includes("alpha")
       tag_name: gitTag,
       name: gitTag,
       body: releaseNotes,
-      prerelease: isPrerelease,
+      prerelease: gitTag.includes("beta") || gitTag.includes("alpha"),
       // Publishing ships the update to installed apps, so a person must do it
       draft: true,
       target_commitish: gitTag.includes("beta")
@@ -219,7 +218,7 @@ const isPrerelease = gitTag.includes("beta") || gitTag.includes("alpha")
         }
         console.log(`Successfully uploaded ${files.length} files`)
         console.log(
-          `Check the draft, then publish it: gh release edit '${gitTag}' -R ${owner}/${repo} --draft=false${isPrerelease ? "" : " --latest"}`
+          `Check the draft, then publish it: gh release edit '${gitTag}' -R ${owner}/${repo} --draft=false --latest`
         )
         process.exit(0)
       })

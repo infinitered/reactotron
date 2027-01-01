@@ -50,8 +50,6 @@ Then publish it:
 gh release edit 'reactotron-app@<version>' -R infinitered/reactotron --draft=false --latest
 ```
 
-Leave off `--latest` for a beta or alpha.
-
 ## Desktop Auto-Update
 
 The app uses `electron-updater` with the `stable` channel (`build.publish` in `apps/reactotron-app/package.json`). It reads the `stable-*.yml` file attached to the repo's "Latest" release.
