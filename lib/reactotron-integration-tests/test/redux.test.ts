@@ -36,19 +36,16 @@ async function setUp() {
 
 test("remote dispatch and snapshot restore affect only the selected Redux store", async () => {
   const { relay, received, first, second, snapshot } = await setUp()
-  const untouched = jest.fn()
-  second.subscribe(untouched)
+  const onSecondStoreDispatch = jest.fn()
+  second.subscribe(onSecondStoreDispatch)
   first.dispatch({ type: "increment" })
   const saved = await snapshot("first")
   expect(saved).toEqual({ counter: { count: 2 } })
-  const before = received("state.action.complete").length
 
-  const action = { type: "increment" }
+  const action = { type: "increment", source: "remote" }
   relay.send("state.action.dispatch", { action }, "first")
   expect(await snapshot("first")).toEqual({ counter: { count: 3 } })
-  expect(received("state.action.complete").slice(before)).toMatchObject([
-    { clientId: "first", payload: { action } },
-  ])
+  expect(first.getState()).toEqual({ counter: { count: 3 } })
 
   relay.send("state.restore.request", { state: saved }, "first")
   expect(await snapshot("first")).toEqual(saved)
@@ -60,7 +57,14 @@ test("remote dispatch and snapshot restore affect only the selected Redux store"
     "first",
     "second",
   ])
-  expect(untouched).not.toHaveBeenCalled()
+  const increments = received("state.action.complete").filter(
+    (command) => command.payload.action.type === "increment"
+  )
+  expect(increments).toMatchObject([
+    { clientId: "first", payload: { action: { type: "increment" } } },
+    { clientId: "first", payload: { action } },
+  ])
+  expect(onSecondStoreDispatch).not.toHaveBeenCalled()
 })
 
 test("unsubscribing one client keeps the same nested path live on the other", async () => {
@@ -91,11 +95,13 @@ test("unsubscribing one client keeps the same nested path live on the other", as
   expect(updates("first")).toMatchObject([update(1), update(2)])
   expect(updates("second")).toMatchObject([update(10), update(11)])
 
+  const before = received("state.values.change").length
   relay.send("state.values.subscribe", { paths: [] }, "first")
   expect(await incrementBothAndSnapshot()).toEqual([
     { counter: { count: 3 } },
     { counter: { count: 12 } },
   ])
-  expect(updates("first")).toMatchObject([update(1), update(2)])
-  expect(updates("second")).toMatchObject([update(10), update(11), update(12)])
+  expect(received("state.values.change").slice(before)).toMatchObject([
+    { clientId: "second", ...update(12) },
+  ])
 })

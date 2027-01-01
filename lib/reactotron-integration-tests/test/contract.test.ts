@@ -75,20 +75,20 @@ test("an error log carries its message and stack", async () => {
   expect(received("log")[0].payload).toMatchObject({
     level: "error",
     message: "Upload failed",
-    stack: expect.stringContaining("Error: Upload failed"),
+    stack: error.stack,
   })
 })
 
 test("a burst of logs arrives once each in send order before the marker", async () => {
-  const { app, received } = await setUp()
+  const { app, received, roundTrip } = await setUp()
   const sequence = Array.from({ length: 50 }, (_, index) => index)
   const marker = "end of burst"
   for (const number of sequence) app.log(number)
   app.log(marker)
 
-  const messages = () => received("log").map((command) => command.payload.message)
-  await until(() => messages().includes(marker))
-  expect(messages()).toStrictEqual([...sequence, marker])
+  await roundTrip("after burst")
+  const messages = received("log").map((command) => command.payload.message)
+  expect(messages).toStrictEqual([...sequence, marker])
 })
 
 test("the server learns who connected", async () => {
