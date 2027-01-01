@@ -107,6 +107,35 @@ describe("each log arrives exactly once", () => {
   })
 })
 
+test("two reconnects preserve one command invocation and one Redux report per trigger", async () => {
+  const server = await startRelay()
+  const { relay } = server
+  const { app, store } = createReduxApp(server.port)
+  const reset = jest.fn()
+  app.onCustomCommand("reset", reset)
+  async function connectAndWaitForReset() {
+    await connect(app, relay)
+    await until(
+      () => relay.customCommands.get("integration-app")?.some((c) => c.command === "reset") === true
+    )
+  }
+
+  await connectAndWaitForReset()
+  for (let i = 0; i < 2; i++) {
+    app.close()
+    await appDisconnected(relay)
+    await connectAndWaitForReset()
+  }
+
+  relay.sendCustomMessage("reset")
+  store.dispatch({ type: "increment" })
+  await settle(app, server)
+  expect(reset).toHaveBeenCalledTimes(1)
+  expect(server.received("state.action.complete").map((c) => c.payload.action)).toEqual([
+    { type: "increment" },
+  ])
+})
+
 describe("state subscriptions", () => {
   async function setUp() {
     const server = await startRelay()
