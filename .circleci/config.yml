@@ -203,6 +203,27 @@ commands:
           root: ~/repo/apps/reactotron-app
           paths:
             - release/*
+  smoke-test-installer:
+    description: Install a built Reactotron app, and check that it starts and shows a log from a client
+    parameters:
+      installer:
+        description: How the installer's file name ends, e.g. msi
+        type: string
+      runner:
+        description: Command to run the smoke test with
+        type: string
+        default: ""
+    steps:
+      - checkout
+      # Adds the installers in release/, and the lib/*/dist that build_and_test built from this commit
+      - attach_workspace:
+          at: .
+      - run:
+          name: Smoke test the <<parameters.installer>> installer
+          command: <<parameters.runner>> node scripts/installer.smoke.mjs release <<parameters.installer>>
+      - store_artifacts:
+          path: node_modules/.cache/installer-smoke
+          destination: installer-smoke
 
 jobs:
   build_and_test:
@@ -363,6 +384,47 @@ jobs:
       - release-reactotron-app:
           os: MacOS
 
+  smoke_app_windows:
+    <<: *defaults
+    parameters:
+      installer:
+        type: enum
+        enum: ["msi", "exe"]
+    machine:
+      # "gui" is the image with a desktop. Its Node.js is recent enough for the script.
+      image: windows-server-2022-gui:current
+      # PowerShell can hide a failed command's exit code, which would let a broken installer through
+      shell: bash.exe -eo pipefail
+    resource_class: windows.medium
+    steps:
+      - smoke-test-installer:
+          installer: <<parameters.installer>>
+
+  smoke_app_linux:
+    <<: *defaults
+    parameters:
+      installer:
+        type: enum
+        enum: ["deb", "AppImage"]
+    machine:
+      image: ubuntu-2204:current
+    resource_class: medium
+    steps:
+      - node/install:
+          node-version: "22"
+      - run:
+          name: Install a virtual display and the libraries the app needs
+          command: |
+            sudo apt-get update
+            sudo apt-get install -y xvfb imagemagick
+            # An AppImage can't declare the libraries it needs. The .deb must bring its own.
+            if [ "<<parameters.installer>>" = "AppImage" ]; then
+              sudo apt-get install -y fuse3 libfuse2 libgbm1 libasound2 libgtk-3-0 libnss3
+            fi
+      - smoke-test-installer:
+          installer: <<parameters.installer>>
+          runner: xvfb-run -a
+
   release_app:
     <<: *defaults
     executor: *node_executor
@@ -510,6 +572,26 @@ workflows:
               only: *release_app_filter
           requires:
             - build_and_test
+      - smoke_app_windows:
+          matrix:
+            parameters:
+              installer: ["msi", "exe"]
+          filters:
+            branches: *release_branch_filter
+            tags:
+              only: *release_app_filter
+          requires:
+            - build_app_windows
+      - smoke_app_linux:
+          matrix:
+            parameters:
+              installer: ["deb", "AppImage"]
+          filters:
+            branches: *release_branch_filter
+            tags:
+              only: *release_app_filter
+          requires:
+            - build_app_linux
       - release_app:
           context:
             - reactotron-npm-context
@@ -518,7 +600,7 @@ workflows:
             tags:
               only: *release_app_filter
           requires:
-            - build_app_windows
+            - smoke_app_windows
+            - smoke_app_linux
             - build_app_macos
-            - build_app_linux
 # VS Code Extension Version: 1.5.1
