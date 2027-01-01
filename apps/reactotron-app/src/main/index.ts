@@ -28,13 +28,13 @@ class AppUpdater {
 
     autoUpdater.autoDownload = false
 
+    // Listen before the window can show, so that the prompt never opens on a hidden window
+    const firstShow = once(mainWindow!, "show")
+
     autoUpdater.on("update-available", async ({ version }) => {
+      await firstShow
       const window = mainWindow
       if (!window || window.isDestroyed()) return
-      if (!window.isVisible()) {
-        await once(window, "show")
-        if (window.isDestroyed()) return
-      }
 
       const { response } = await dialog.showMessageBox(window, {
         type: "info",
