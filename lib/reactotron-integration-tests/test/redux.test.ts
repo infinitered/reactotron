@@ -38,13 +38,15 @@ test("remote dispatch and snapshot restore affect only the selected Redux store"
   const { relay, received, first, second, snapshot } = await setUp()
   const untouched = jest.fn()
   second.subscribe(untouched)
+  first.dispatch({ type: "increment" })
   const saved = await snapshot("first")
-  expect(saved).toEqual({ counter: { count: 1 } })
+  expect(saved).toEqual({ counter: { count: 2 } })
+  const before = received("state.action.complete").length
 
   const action = { type: "increment" }
   relay.send("state.action.dispatch", { action }, "first")
-  expect(await snapshot("first")).toEqual({ counter: { count: 2 } })
-  expect(received("state.action.complete")).toMatchObject([
+  expect(await snapshot("first")).toEqual({ counter: { count: 3 } })
+  expect(received("state.action.complete").slice(before)).toMatchObject([
     { clientId: "first", payload: { action } },
   ])
 
@@ -64,39 +66,36 @@ test("remote dispatch and snapshot restore affect only the selected Redux store"
 test("unsubscribing one client keeps the same nested path live on the other", async () => {
   const { relay, received, snapshot } = await setUp()
   const path = "counter.count"
-  const changes = (id: string) =>
-    received("state.values.change")
-      .filter((command) => command.clientId === id)
-      .flatMap((command) => command.payload.changes)
+  const clients = ["first", "second"]
+  const updates = (id: string) =>
+    received("state.values.change").filter((command) => command.clientId === id)
+  const update = (value: number) => ({ payload: { changes: [{ path, value }] } })
 
-  for (const id of ["first", "second"]) {
-    relay.send("state.values.subscribe", { paths: [path] }, id)
-  }
-  await until(() => changes("first").length > 0 && changes("second").length > 0)
-  expect(changes("first")).toMatchObject([{ path, value: 1 }])
-  expect(changes("second")).toMatchObject([{ path, value: 10 }])
+  relay.send("state.values.subscribe", { paths: [path] }, "first")
+  await Promise.all(clients.map(snapshot))
+  expect(updates("first")).toMatchObject([update(1)])
+  expect(updates("second")).toEqual([])
 
-  async function incrementBoth() {
-    for (const id of ["first", "second"]) {
+  relay.send("state.values.subscribe", { paths: [path] }, "second")
+  await snapshot("second")
+  expect(updates("second")).toMatchObject([update(10)])
+
+  async function incrementBothAndSnapshot() {
+    for (const id of clients) {
       relay.send("state.action.dispatch", { action: { type: "increment" } }, id)
     }
-    return Promise.all([snapshot("first"), snapshot("second")])
+    return Promise.all(clients.map(snapshot))
   }
 
-  await incrementBoth()
-  const firstUpdates = [
-    { path, value: 1 },
-    { path, value: 2 },
-  ]
-  const secondUpdates = [
-    { path, value: 10 },
-    { path, value: 11 },
-  ]
-  expect(changes("first")).toMatchObject(firstUpdates)
-  expect(changes("second")).toMatchObject(secondUpdates)
+  await incrementBothAndSnapshot()
+  expect(updates("first")).toMatchObject([update(1), update(2)])
+  expect(updates("second")).toMatchObject([update(10), update(11)])
 
   relay.send("state.values.subscribe", { paths: [] }, "first")
-  expect(await incrementBoth()).toEqual([{ counter: { count: 3 } }, { counter: { count: 12 } }])
-  expect(changes("first")).toMatchObject(firstUpdates)
-  expect(changes("second")).toMatchObject([...secondUpdates, { path, value: 12 }])
+  expect(await incrementBothAndSnapshot()).toEqual([
+    { counter: { count: 3 } },
+    { counter: { count: 12 } },
+  ])
+  expect(updates("first")).toMatchObject([update(1), update(2)])
+  expect(updates("second")).toMatchObject([update(10), update(11), update(12)])
 })
