@@ -155,6 +155,12 @@
       ],
       "category": "Development"
     },
+    "deb": {
+      "fpm": [
+        "--depends=libgbm1",
+        "--depends=libasound2t64 | libasound2"
+      ]
+    },
     "directories": {
       "buildResources": "resources",
       "output": "release"
