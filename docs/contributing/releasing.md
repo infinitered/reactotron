@@ -80,7 +80,7 @@ Once a new release tag is created, CircleCi will run a job to publish the artifa
 
 ### Desktop installer smoke tests
 
-On a `reactotron-app@*` tag, CircleCI tests the built installers before `release_app` publishes them. `release_app` requires every smoke job, so nothing reaches GitHub Releases if one of the tested installers doesn't install, start, report the right version, or show a log.
+On a `reactotron-app@*` tag, CircleCI tests the built installers before `release_app` publishes them. `release_app` requires every smoke job, so that tag's desktop release is not published if one of the tested installers doesn't install, start, report the right version, or show a log.
 
 | Job                 | Installers          | Runs on                             |
 | ------------------- | ------------------- | ----------------------------------- |
@@ -90,7 +90,7 @@ On a `reactotron-app@*` tag, CircleCI tests the built installers before `release
 The gate does not cover:
 
 - The `.rpm`, the `.snap`, and the macOS builds. They are published without being installed or launched.
-- Every missing Linux system library. The Ubuntu image already has some libraries, and the AppImage job installs the ones that the app needs, so a job can pass without catching one.
+- Every missing Linux system library. The `.deb` job checks that the package depends on `libgbm1` and `libasound2`, but the Ubuntu image already has some libraries, so a job can pass while another one is undeclared.
 - Upgrades from an earlier version, auto-update, and any feature other than receiving a log.
 
 Each installer gets its own clean machine, where `scripts/installer.smoke.mjs`:
@@ -108,6 +108,9 @@ A job that passes always stores that screenshot in its **Artifacts** tab. A job 
 1. Open the job's output and its artifacts to see whether the installer or the machine is at fault.
 2. If the machine is at fault, such as a download that timed out, choose **Rerun workflow from failed** in CircleCI. It reuses the installers that are already built, and `release_app` runs once every smoke job passes. CircleCI keeps those installers for 15 days by default.
 3. If the installer is broken, push a fix to the release branch in a commit that [releases the app](#desktop-app-and-library-changes). The new version gets its own tag and its own smoke tests. Leave the failed tag without a GitHub release.
+4. If the smoke test itself is broken, a rerun uses the same code, and a fix to only CircleCI or the script creates no new tag. Land the fix along with a commit that releases the app.
+
+Before you rerun a failed release, check that no newer desktop version has shipped. GitHub marks the release that is published last as **Latest**, even if its version is older.
 
 To run the same test on a Mac, download a `.dmg` and quit Reactotron first. The script tests a temporary copy of the app, and also checks its signature and notarization:
 

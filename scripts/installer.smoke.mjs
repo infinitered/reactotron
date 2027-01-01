@@ -64,6 +64,11 @@ const installers = {
   },
   /** @param {string} file */
   ".deb": (file) => {
+    // CI's image already has these, so the app would start there even if the package didn't ask
+    const depends = execFileSync("dpkg-deb", ["-f", file, "Depends"], { encoding: "utf8" })
+    for (const library of ["libgbm1", "libasound2"]) {
+      if (!depends.includes(library)) throw new Error(`The .deb does not depend on ${library}`)
+    }
     run("sudo", ["apt-get", "install", "-y", file])
     return "/usr/bin/reactotron-app"
   },
