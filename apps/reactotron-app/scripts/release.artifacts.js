@@ -49,7 +49,6 @@ const files = fs
   .readdirSync(folder)
   // check if file is a directory
   .filter((file) => !fs.lstatSync(path.join(folder, file)).isDirectory())
-  // filter out electron-builder's debug output
   .filter((file) => !file.startsWith("builder-"))
   // Windows auto-update is off until it is tested on Windows, so don't publish its metadata
   .filter((file) => file !== "stable.yml")
@@ -59,7 +58,6 @@ if (files.length === 0) {
   console.error(`Folder '${folder}' is empty`)
   process.exit(1)
 }
-// Installed apps can't update from a release that is missing these
 const missing = ["stable-mac.yml", "stable-linux.yml"].filter((file) => !files.includes(file))
 if (missing.length > 0) {
   console.error(`Missing update metadata: ${missing.join(", ")}`)
