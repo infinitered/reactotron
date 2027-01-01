@@ -21,7 +21,8 @@ import { setTimeout as sleep } from "node:timers/promises"
 import { fileURLToPath } from "node:url"
 
 import {
-  SERVER_PORT,
+  createSmokeClient,
+  isRunning,
   assertRunning,
   captureWindow,
   checkPorts,
@@ -31,7 +32,7 @@ import {
   waitFor,
 } from "./desktop-driver.mjs"
 
-let launched = false
+const SERVER_PORT = 9090
 const require = createRequire(import.meta.url)
 const ROOT_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..")
 const OUTPUT_DIR = path.join(ROOT_DIR, "node_modules", ".cache", "installer-smoke")
@@ -131,7 +132,7 @@ function captureDesktop() {
 
 async function captureFailure() {
   // Until the app is launched, anything on the DevTools port belongs to another program
-  if (launched) {
+  if (isRunning()) {
     try {
       return await captureWindow(SCREENSHOT)
     } catch (error) {
@@ -144,16 +145,16 @@ async function captureFailure() {
 
 async function smokeTest() {
   const installer = findInstaller()
-  await checkPorts()
+  await checkPorts(SERVER_PORT)
   const executable = installers[path.extname(installer)](installer)
   if (!fs.existsSync(executable)) throw new Error(`The installer did not create ${executable}`)
 
-  launched = true
-  await launch(
+  await launch({
     executable,
-    path.join(TEMP_DIR, "user-data"),
-    path.join(OUTPUT_DIR, "reactotron.log")
-  )
+    profile: path.join(TEMP_DIR, "user-data"),
+    log: path.join(OUTPUT_DIR, "reactotron.log"),
+    serverPort: SERVER_PORT,
+  })
 
   const userAgent = await waitFor("the app's window", () => evaluate("navigator.userAgent"))
   const version = userAgent.match(/reactotron(?:-app)?\/(\S+)/i)?.[1]
@@ -163,13 +164,7 @@ async function smokeTest() {
   console.log(`Version ${version} is listening on port ${SERVER_PORT}`)
 
   const marker = `smoke-test-${randomUUID()}`
-  const core = require("../lib/reactotron-core-client")
-  const client = core.createClient({
-    name: "InstallerSmokeTest",
-    port: SERVER_PORT,
-    createSocket: (/** @type {string} */ url) => new WebSocket(url),
-  })
-  core.assertHasLoggerPlugin(client)
+  const client = createSmokeClient("InstallerSmokeTest", SERVER_PORT)
   client.connect()
   client.log(marker)
 

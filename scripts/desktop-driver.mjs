@@ -2,12 +2,19 @@
 import { execFileSync, spawn } from "node:child_process"
 import { once } from "node:events"
 import fs from "node:fs"
+import { createRequire } from "node:module"
 import net from "node:net"
 import path from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
 
-export const SERVER_PORT = 9090
-const DEVTOOLS_PORT = 9315
+const require = createRequire(import.meta.url)
+let devtoolsPort = 9315
+let interrupted = false
+const interrupt = () => {
+  interrupted = true
+}
+process.once("SIGINT", interrupt)
+process.once("SIGTERM", interrupt)
 const WAIT_TIMEOUT = 60 * 1000
 const REQUEST_TIMEOUT = 10 * 1000
 
@@ -31,6 +38,7 @@ const hasExited = () => app?.exitCode != null || Boolean(app?.signalCode)
 
 /** @param {string} what @param {unknown} [cause] */
 export function assertRunning(what, cause) {
+  if (interrupted) throw new Error(`Interrupted while waiting for ${what}`)
   if (!hasExited()) return
   const reason = app?.exitCode ?? app?.signalCode
   throw new Error(`Reactotron exited (${reason}) while waiting for ${what}`, { cause })
@@ -64,7 +72,7 @@ export async function waitFor(what, check) {
  * @param {string} method @param {object} params
  */
 async function devtools(method, params) {
-  const response = await fetch(`http://localhost:${DEVTOOLS_PORT}/json`, {
+  const response = await fetch(`http://localhost:${devtoolsPort}/json`, {
     signal: AbortSignal.timeout(REQUEST_TIMEOUT),
   })
   const targets = await response.json()
@@ -107,19 +115,45 @@ export async function captureWindow(file) {
   return true
 }
 
-export async function checkPorts() {
-  for (const port of [SERVER_PORT, DEVTOOLS_PORT]) {
+/** @param {number} serverPort */
+export async function checkPorts(serverPort) {
+  for (const port of [serverPort, devtoolsPort]) {
     if (await isListening(port)) throw new Error(`Port ${port} is taken. Quit Reactotron first.`)
   }
 }
 
-/** @param {string} executable @param {string} profile @param {string} log @param {string[]} extraArgs */
-export async function launch(executable, profile, log, extraArgs = []) {
+/** @param {string} name @param {number} port */
+export function createSmokeClient(name, port) {
+  const core = require("../lib/reactotron-core-client")
+  const client = core.createClient({
+    name,
+    port,
+    createSocket: (/** @type {string} */ url) => new WebSocket(url),
+  })
+  core.assertHasLoggerPlugin(client)
+  return client
+}
+
+export function isRunning() {
+  return Boolean(app?.pid) && !hasExited()
+}
+
+/** @param {{executable: string, profile: string, log: string, serverPort: number, debugPort?: number, extraArgs?: string[]}} options */
+export async function launch({
+  executable,
+  profile,
+  log,
+  serverPort,
+  debugPort = 9315,
+  extraArgs = [],
+}) {
+  devtoolsPort = debugPort
+  await checkPorts(serverPort)
   console.log(`Launching ${executable}`)
   const appLog = fs.openSync(log, "w")
   const args = [
     ...extraArgs,
-    `--remote-debugging-port=${DEVTOOLS_PORT}`,
+    `--remote-debugging-port=${devtoolsPort}`,
     `--user-data-dir=${profile}`, // keeps a developer's own settings out
     "--disable-backgrounding-occluded-windows", // a covered window never answers a screenshot request
   ]
@@ -129,7 +163,7 @@ export async function launch(executable, profile, log, extraArgs = []) {
   })
   fs.closeSync(appLog)
   await once(app, "spawn")
-  await waitFor(`a listener on port ${SERVER_PORT}`, () => isListening(SERVER_PORT))
+  await waitFor(`a listener on port ${serverPort}`, () => isListening(serverPort))
 }
 
 export async function stopApp() {
