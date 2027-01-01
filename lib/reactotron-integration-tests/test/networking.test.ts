@@ -7,9 +7,9 @@ import { cleanUp, connect, createApp, startRelay, until } from "./harness"
 
 jest.mock("../../reactotron-react-native/dist/commonjs/xhr-interceptor", () => ({
   XHRInterceptor: {
-    setSendCallback: jest.fn(),
-    setResponseCallback: jest.fn(),
-    enableInterception: jest.fn(),
+    setSendCallback: () => {},
+    setResponseCallback: () => {},
+    enableInterception: () => {},
   },
 }))
 
@@ -17,7 +17,6 @@ const originalFetch = globalThis.fetch
 
 afterEach(() => {
   FetchInterceptor.disableInterception()
-  jest.clearAllMocks()
   cleanUp()
   expect(globalThis.fetch).toBe(originalFetch)
 })
