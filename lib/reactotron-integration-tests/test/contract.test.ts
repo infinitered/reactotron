@@ -50,6 +50,47 @@ test.each([
   expect(await roundTrip(value)).toStrictEqual(expected)
 })
 
+test("a nested display preserves dates and marks circular references", async () => {
+  const { roundTrip } = await setUp()
+  const item = { id: 7, created: new Date("2025-01-02T03:04:05+02:00") }
+  const group = { items: [item] }
+  Object.assign(item, { group })
+
+  expect(await roundTrip(group)).toStrictEqual({
+    items: [{ id: 7, created: "2025-01-02T01:04:05.000Z", group: " Circular Reference " }],
+  })
+})
+
+test("a displayed Error exposes its enumerable fields", async () => {
+  const { roundTrip } = await setUp()
+  const error = Object.assign(new Error("Upload failed"), { code: "UPLOAD_FAILED" })
+  expect(await roundTrip(error)).toStrictEqual({ code: "UPLOAD_FAILED" })
+})
+
+test("an error log carries its message and stack", async () => {
+  const { app, received } = await setUp()
+  const error = new Error("Upload failed")
+  app.error(error.message, error.stack)
+  await until(() => received("log").length > 0)
+  expect(received("log")[0].payload).toMatchObject({
+    level: "error",
+    message: "Upload failed",
+    stack: expect.stringContaining("Error: Upload failed"),
+  })
+})
+
+test("a burst of logs arrives once each in send order before the marker", async () => {
+  const { app, received } = await setUp()
+  const sequence = Array.from({ length: 50 }, (_, index) => index)
+  const marker = "end of burst"
+  for (const number of sequence) app.log(number)
+  app.log(marker)
+
+  const messages = () => received("log").map((command) => command.payload.message)
+  await until(() => messages().includes(marker))
+  expect(messages()).toStrictEqual([...sequence, marker])
+})
+
 test("the server learns who connected", async () => {
   const { relay } = await setUp({ client: { platform: "ios" } })
 
