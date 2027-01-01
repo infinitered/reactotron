@@ -416,7 +416,11 @@ jobs:
           name: Install a virtual display and the libraries the app needs
           command: |
             sudo apt-get update
-            sudo apt-get install -y xvfb imagemagick fuse3 libfuse2 libgbm1 libasound2 libgtk-3-0 libnss3
+            sudo apt-get install -y xvfb imagemagick
+            # An AppImage can't declare the libraries it needs. The .deb must bring its own.
+            if [ "<<parameters.installer>>" = "AppImage" ]; then
+              sudo apt-get install -y fuse3 libfuse2 libgbm1 libasound2 libgtk-3-0 libnss3
+            fi
       - smoke-test-installer:
           installer: <<parameters.installer>>
           runner: xvfb-run -a

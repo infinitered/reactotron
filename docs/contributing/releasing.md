@@ -90,7 +90,7 @@ On a `reactotron-app@*` tag, CircleCI tests the built installers before `release
 The gate does not cover:
 
 - The `.rpm`, the `.snap`, and the macOS builds. They are published without being installed or launched.
-- Missing Linux system libraries. The job installs the ones that the app needs before it tests the `.deb`, so it can pass when the package doesn't declare one of them.
+- Every missing Linux system library. The Ubuntu image already has some libraries, and the AppImage job installs the ones that the app needs, so a job can pass without catching one.
 - Upgrades from an earlier version, auto-update, and any feature other than receiving a log.
 
 Each installer gets its own clean machine, where `scripts/installer.smoke.mjs`:
