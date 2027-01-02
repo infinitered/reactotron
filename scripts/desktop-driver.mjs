@@ -166,6 +166,11 @@ export async function launch({
   await waitFor(`a listener on port ${serverPort}`, () => isListening(serverPort))
 }
 
+export async function closeWindow() {
+  await devtools("Page.close", {})
+  if (app && isRunning()) await once(app, "exit", { signal: AbortSignal.timeout(REQUEST_TIMEOUT) })
+}
+
 export async function stopApp() {
   if (!app?.pid || exitReason() != null) return
   const exited = once(app, "exit")

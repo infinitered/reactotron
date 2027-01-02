@@ -11,6 +11,7 @@ import { createStore } from "redux"
 import {
   createSmokeClient,
   captureWindow,
+  closeWindow,
   devtools,
   evaluate,
   isRunning,
@@ -220,7 +221,7 @@ function createProfile(name) {
 }
 
 /** @param {string} profile */
-async function startTimeline(profile, log = "reactotron.log") {
+async function launchAndSeedTimeline(profile, log = "reactotron.log") {
   await launch({
     executable: require("electron"),
     profile,
@@ -251,6 +252,13 @@ async function startTimeline(profile, log = "reactotron.log") {
   )
 }
 
+/** @param {string} profile @param {string} log */
+async function restartTimeline(profile, log) {
+  client.close()
+  await closeWindow()
+  return launchAndSeedTimeline(profile, log)
+}
+
 console.time("Timeline smoke test")
 const temp = fs.mkdtempSync(path.join(dist, "smoke-"))
 try {
@@ -260,7 +268,7 @@ try {
     fs.cpSync(path.join(dist, bundle), temp, { recursive: true })
   }
   const profile = createProfile("profile")
-  const timeline = await startTimeline(profile)
+  const timeline = await launchAndSeedTimeline(profile)
   if (process.argv.includes("--preferences")) {
     const preference = 'localStorage.getItem("ReactotronTimelineReversedOrder")'
     /** @param {string} text */
@@ -270,14 +278,10 @@ try {
     await clickToolbarButton("Reverse Order")
     await expectWindowText("oldest entry first", oldestFirst)
     assert.equal(await evaluate(preference), "reversed")
-    client.close()
-    await stopApp()
-    const restarted = await startTimeline(profile, "restart.log")
+    const restarted = await restartTimeline(profile, "restart.log")
     assert.equal(await evaluate(preference), "reversed")
     assert(oldestFirst(restarted))
-    client.close()
-    await stopApp()
-    const fresh = await startTimeline(createProfile("fresh"), "fresh.log")
+    const fresh = await restartTimeline(createProfile("fresh"), "fresh.log")
     assert.equal(await evaluate(preference), null)
     assert(!oldestFirst(fresh))
   } else if (store) {
