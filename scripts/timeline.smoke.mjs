@@ -8,7 +8,7 @@ import { createRequire } from "node:module"
 import path from "node:path"
 import { getRandomPort } from "get-port-please"
 import { createStore } from "redux"
-import { checkIOS } from "./ios.smoke.mjs"
+import { runIOS } from "./ios.smoke.mjs"
 import {
   createSmokeClient,
   captureWindow,
@@ -115,6 +115,35 @@ async function checkCommands() {
   assert.deepEqual(calls, [expected, checkpoint])
 }
 
+/** @param {(flow: string) => Promise<void>} runFlow */
+async function checkStartup(runFlow) {
+  /** @param {string} phase */
+  async function checkReport(phase) {
+    await runFlow(phase)
+    await expectWindowText(
+      `${phase} connection`,
+      (text) => text.includes("CONNECTION\nexample-app") && text.includes("example-app |")
+    )
+    await runFlow("report")
+    const text = await expectWindowText(
+      phase,
+      (text) => text.includes("example-app |") && text.includes("This is a console.debug()")
+    )
+    const reports = text.match(/Hello from Reactotron! \d+/g) ?? []
+    assert.equal(reports.length, 1, phase)
+    return reports[0]
+  }
+
+  const startup = await checkReport("startup")
+  await clickToolbarButton("Clear")
+  await expectWindowText("cleared Timeline", (text) => text.includes("No Activity"))
+  await evaluate("location.hash = '#/customCommands'")
+  await expectWindowText("dev menu command", (text) => text.includes("Show Dev Menu"))
+  await sendCustomCommand("Show Dev Menu")
+  await evaluate("location.hash = '#/timeline'")
+  assert.notEqual(await checkReport("reload"), startup, "Reload reused the startup marker")
+}
+
 async function checkNetwork(ios = false) {
   const requests = []
   const server = createServer((request, response) => {
@@ -143,9 +172,12 @@ async function checkNetwork(ios = false) {
           params: "broken\n%E0%A4",
         },
       ])
-      await checkIOS(serverPort, output, expectWindowText, readWindowText, {
-        endpoint,
-        async verify(runFlow) {
+      await runIOS(
+        serverPort,
+        output,
+        readWindowText,
+        async (runFlow) => {
+          await runFlow("network")
           await expectWindowText("four responses in the app and Timeline", (text) =>
             cases.every(
               ({ key, transport }) =>
@@ -167,7 +199,8 @@ async function checkNetwork(ios = false) {
             await checkExchange(url, key, params)
           }
         },
-      })
+        endpoint
+      )
       return
     }
     const url = new URL(`${endpoint}?region=west-${id}`)
@@ -324,7 +357,7 @@ async function checkScenario() {
   await launchTimeline(profile)
   if (process.argv.includes("--ios")) {
     if (process.argv.includes("--network")) return checkNetwork(true)
-    return checkIOS(serverPort, output, expectWindowText, readWindowText)
+    return runIOS(serverPort, output, readWindowText, checkStartup)
   }
 
   const timeline = await seedTimeline()

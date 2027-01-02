@@ -6,12 +6,22 @@ import { colors, spacing } from "app/theme"
 import { useSafeAreaInsetsStyle } from "app/utils/useSafeAreaInsetsStyle"
 
 const fixtureBaseUrl = process.env.EXPO_PUBLIC_NETWORK_URL
-const valid = "greeting=hello+world%21"
-// Truncated UTF-8 survives URL normalization but makes `decodeURIComponent` throw.
-const malformed = "broken=%E0%A4"
+const queries = [
+  { name: "valid", label: "query params", query: "greeting=hello+world%21" },
+  // Truncated UTF-8 survives URL normalization but makes `decodeURIComponent` throw.
+  { name: "malformed", label: "malformed query", query: "broken=%E0%A4" },
+]
+const transports = [
+  { name: "fetch", label: "fetch" },
+  { name: "xhr", label: "XHR" },
+] as const
 
 // `fetch` is expo/fetch here and bypasses XHR, so each transport needs its own trigger.
-const sendRequest = async (transport: "fetch" | "xhr", id: string, query: string) => {
+const sendRequest = async (
+  transport: (typeof transports)[number]["name"],
+  id: string,
+  query: string
+) => {
   const endpoint = fixtureBaseUrl
     ? `${fixtureBaseUrl}/${id}`
     : "https://jsonplaceholder.typicode.com/todos/1"
@@ -67,18 +77,17 @@ export const NetworkingScreen: React.FC<NetworkingScreenProps> = function Networ
             }
           }}
         />
-        {[valid, malformed].flatMap((query) =>
-          (["fetch", "xhr"] as const).map((transport) => {
-            const broken = query === malformed
-            const id = `${transport}-${broken ? "malformed" : "valid"}`
+        {queries.flatMap(({ name, label, query }) =>
+          transports.map((transport) => {
+            const id = `${transport.name}-${name}`
             return (
               <Button
                 key={id}
                 testID={id}
-                text={`${transport === "xhr" ? "XHR" : "fetch"} with ${broken ? "malformed query" : "query params"}`}
+                text={`${transport.label} with ${label}`}
                 textStyle={$darkText}
                 style={$button}
-                onPress={() => sendRequest(transport, id, query)}
+                onPress={() => sendRequest(transport.name, id, query)}
               />
             )
           })

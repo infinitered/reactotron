@@ -6,16 +6,16 @@ import fs from "node:fs"
 import path from "node:path"
 import { promisify } from "node:util"
 import { getRandomPort } from "get-port-please"
-import { clickToolbarButton, evaluate, sendCustomCommand, waitFor } from "./desktop-driver.mjs"
+import { waitFor } from "./desktop-driver.mjs"
 
 /**
  * @param {number} reactotronPort
  * @param {string} output
- * @param {(what: string, matches: (text: string) => boolean) => Promise<string>} expectWindowText
  * @param {() => Promise<string>} readWindowText
- * @param {{endpoint: string, verify: (runFlow: (flow: string) => Promise<void>) => Promise<void>}} [network]
+ * @param {(runFlow: (flow: string) => Promise<void>) => Promise<void>} scenario
+ * @param {string} [networkUrl]
  */
-export async function checkIOS(reactotronPort, output, expectWindowText, readWindowText, network) {
+export async function runIOS(reactotronPort, output, readWindowText, scenario, networkUrl) {
   const app = process.env.IOS_APP
   assert(app, "Set IOS_APP to the example app's Debug simulator .app")
   const cwd = path.resolve("apps/example-app")
@@ -45,7 +45,7 @@ export async function checkIOS(reactotronPort, output, expectWindowText, readWin
         ...process.env,
         CI: "1",
         EXPO_PUBLIC_REACTOTRON_PORT: String(reactotronPort),
-        EXPO_PUBLIC_NETWORK_URL: network?.endpoint,
+        EXPO_PUBLIC_NETWORK_URL: networkUrl,
       },
       stdio: ["ignore", log, log],
     }
@@ -94,36 +94,7 @@ export async function checkIOS(reactotronPort, output, expectWindowText, readWin
         clearInterval(capture)
       }
     }
-    if (network) {
-      await runFlow("network")
-      await network.verify(runFlow)
-      return
-    }
-    /** @param {string} phase */
-    async function checkReport(phase) {
-      await runFlow(phase)
-      await expectWindowText(
-        `${phase} connection`,
-        (text) => text.includes("CONNECTION\nexample-app") && text.includes("example-app |")
-      )
-      await runFlow("report")
-      const text = await expectWindowText(
-        phase,
-        (text) => text.includes("example-app |") && text.includes("This is a console.debug()")
-      )
-      const reports = text.match(/Hello from Reactotron! \d+/g) ?? []
-      assert.equal(reports.length, 1, phase)
-      return reports[0]
-    }
-
-    const startup = await checkReport("startup")
-    await clickToolbarButton("Clear")
-    await expectWindowText("cleared Timeline", (text) => text.includes("No Activity"))
-    await evaluate("location.hash = '#/customCommands'")
-    await expectWindowText("dev menu command", (text) => text.includes("Show Dev Menu"))
-    await sendCustomCommand("Show Dev Menu")
-    await evaluate("location.hash = '#/timeline'")
-    assert.notEqual(await checkReport("reload"), startup, "Reload reused the startup marker")
+    await scenario(runFlow)
   } catch (error) {
     if (!device) throw error
     await readWindowText().catch(console.warn)

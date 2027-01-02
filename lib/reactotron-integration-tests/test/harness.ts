@@ -2,6 +2,7 @@
  * The real client library talking to the real server over a real socket, so nothing here
  * hand-writes the wire protocol.
  */
+import { setTimeout as sleep } from "node:timers/promises"
 import { getPort } from "get-port-please"
 import { createClient } from "reactotron-core-client"
 import { createServer } from "reactotron-core-server"
@@ -19,7 +20,7 @@ export async function until<T>(condition: () => T) {
     const result = condition()
     if (result) return result
     if (Date.now() > deadline) throw new Error("Timed out")
-    await new Promise((resolve) => setTimeout(resolve, 10))
+    await sleep(10)
   }
 }
 
