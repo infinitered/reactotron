@@ -76,6 +76,35 @@ async function clickLabel(label) {
     el.innerText === ${JSON.stringify(label)}).click()`)
 }
 
+async function checkCommands() {
+  const { ArgType } = require("../lib/reactotron-core-client")
+  const command = `ship-${id}`
+  const checkpoint = `checkpoint-${id}`
+  const expected = { order: `order-${id}`, address: "42 Main St, Apt #3" }
+  const calls = []
+  client.onCustomCommand({
+    command,
+    args: Object.keys(expected).map((name) => ({ name, type: ArgType.String })),
+    handler: (args) => calls.push(args),
+  })
+  client.onCustomCommand({ command: checkpoint, handler: () => calls.push(checkpoint) })
+  await evaluate("location.hash = '#/customCommands'")
+  await expectWindowText(
+    "registered commands",
+    (text) => text.includes(command) && text.includes(checkpoint)
+  )
+  for (const [name, text] of Object.entries(expected)) {
+    await evaluate(`document.querySelector('input[placeholder="${name}"]').focus()`)
+    await devtools("Input.insertText", { text })
+  }
+  for (const title of [command, checkpoint]) {
+    await evaluate(`[...document.querySelectorAll("div")].find(el =>
+      el.innerText === "${title}").parentElement.querySelector("button").click()`)
+  }
+  await waitFor("command checkpoint", async () => calls.includes(checkpoint))
+  assert.deepEqual(calls, [expected, checkpoint])
+}
+
 async function checkNetwork() {
   const server = createServer((request, response) => {
     response.writeHead(202, { "x-trace-id": `trace-${id}` })
@@ -250,6 +279,8 @@ try {
       (text) => text.includes(pendingRow) && !text.includes(shippedRow)
     )
     assert.deepEqual(store.getState(), initial)
+  } else if (process.argv.includes("--commands")) {
+    await checkCommands()
   } else if (process.argv.includes("--network")) {
     await checkNetwork()
   } else if (process.argv.includes("--filters")) {
