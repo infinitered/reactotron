@@ -62,6 +62,42 @@ async function clickLabel(label) {
     el.innerText === ${JSON.stringify(label)}).click()`)
 }
 
+async function checkNetwork() {
+  const path = `/orders/${id}`
+  const url = `https://example.com${path}`
+  client.send("api.response", {
+    request: {
+      method: "GET",
+      url,
+      data: null,
+      headers: { "x-request-id": `request-${id}` },
+      params: { region: `west-${id}` },
+    },
+    response: {
+      status: 202,
+      headers: { "x-trace-id": `trace-${id}` },
+      body: `accepted-${id}`,
+    },
+    duration: 42,
+  })
+  const preview = `GET ${path}`
+  await expectTimeline("network row", (text) => text.includes(preview))
+  await clickLabel(preview)
+  await expectTimeline(
+    "expanded network status",
+    (text) => text.includes(url) && /Status Code\D+202\b/.test(text)
+  )
+  for (const [tab, ...details] of [
+    ["Request Headers", "x-request-id", `request-${id}`],
+    ["Request Params", "region", `west-${id}`],
+    ["Response Headers", "x-trace-id", `trace-${id}`],
+    ["Response", `accepted-${id}`],
+  ]) {
+    await clickLabel(tab)
+    await expectTimeline(tab, (text) => details.every((detail) => text.includes(detail)))
+  }
+}
+
 async function checkFilters() {
   const first = Object.values(markers)
   const second = [`other-debug-${id}`, `other-custom-${id}`]
@@ -150,7 +186,9 @@ try {
       text.includes(`CUSTOM\n${markers.display}`)
   )
 
-  if (process.argv.includes("--filters")) {
+  if (process.argv.includes("--network")) {
+    await checkNetwork()
+  } else if (process.argv.includes("--filters")) {
     await checkFilters()
   } else {
     await clickToolbarButton("Clear")
