@@ -1,7 +1,9 @@
 // @ts-check
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
+import { once } from "node:events"
 import fs from "node:fs"
+import { createServer } from "node:http"
 import { createRequire } from "node:module"
 import path from "node:path"
 import { getRandomPort } from "get-port-please"
@@ -63,38 +65,53 @@ async function clickLabel(label) {
 }
 
 async function checkNetwork() {
-  const path = `/orders/${id}`
-  const url = `https://example.com${path}`
-  client.send("api.response", {
-    request: {
-      method: "GET",
-      url,
-      data: null,
-      headers: { "x-request-id": `request-${id}` },
-      params: { region: `west-${id}` },
-    },
-    response: {
-      status: 202,
-      headers: { "x-trace-id": `trace-${id}` },
-      body: `accepted-${id}`,
-    },
-    duration: 42,
+  const server = createServer((request, response) => {
+    response.writeHead(202, { "x-trace-id": `trace-${id}` })
+    response.end(`accepted-${request.headers["x-request-id"]}`)
   })
-  const preview = `GET ${path}`
-  await expectTimeline("network row", (text) => text.includes(preview))
-  await clickLabel(preview)
-  await expectTimeline(
-    "expanded network status",
-    (text) => text.includes(url) && /Status Code\D+202\b/.test(text)
-  )
-  for (const [tab, ...details] of [
-    ["Request Headers", "x-request-id", `request-${id}`],
-    ["Request Params", "region", `west-${id}`],
-    ["Response Headers", "x-trace-id", `trace-${id}`],
-    ["Response", `accepted-${id}`],
+  server.listen(0, "127.0.0.1")
+  try {
+    await once(server, "listening")
+    const address = server.address()
+    assert(address && typeof address !== "string")
+    const endpoint = `http://127.0.0.1:${address.port}/orders/${id}`
+    const url = new URL(`${endpoint}?region=west-${id}`)
+    const headers = { "x-request-id": `request-${id}` }
+    const start = Date.now()
+    const result = await fetch(url, { headers, signal: AbortSignal.timeout(2000) })
+    client.send("api.response", {
+      request: {
+        method: "GET",
+        url: url.href,
+        data: null,
+        headers,
+        params: Object.fromEntries(url.searchParams),
+      },
+      response: {
+        status: result.status,
+        headers: Object.fromEntries(result.headers),
+        body: await result.text(),
+      },
+      duration: Date.now() - start,
+    })
+    const preview = `GET ${endpoint}`
+    const timeline = await expectTimeline("network row", (text) => text.includes(preview))
+    assert.equal(timeline.split("API RESPONSE").length - 1, 1)
+    await clickLabel(preview)
+    await expectTimeline("expanded network status", (text) =>
+      text.includes(`${url.href}\nStatus Code\n202\n`)
+    )
+  } finally {
+    server.close()
+  }
+  for (const [tab, expectedText] of [
+    ["Request Headers", `x-request-id\nrequest-${id}`],
+    ["Request Params", `region\nwest-${id}`],
+    ["Response Headers", `x-trace-id\ntrace-${id}`],
+    ["Response", `accepted-request-${id}`],
   ]) {
     await clickLabel(tab)
-    await expectTimeline(tab, (text) => details.every((detail) => text.includes(detail)))
+    await expectTimeline(tab, (text) => text.includes(`\n${expectedText}\n`))
   }
 }
 
