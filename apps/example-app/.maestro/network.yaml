@@ -1,8 +1,6 @@
 appId: com.exampleapp
 ---
-- launchApp:
-    arguments:
-      RCT_jsLocation: "localhost:${METRO_PORT}"
+- runFlow: launch.yaml
 - extendedWaitUntil:
     visible: "Networking"
     timeout: 60000

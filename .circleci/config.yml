@@ -3,8 +3,11 @@
 
 version: 2.1
 
-# used to force publish to ir-docs
 parameters:
+  mobile-smoke:
+    type: enum
+    enum: ["off", "ios", "android", "both"]
+    default: "off"
   force-publish-docs:
     type: boolean
     default: false
@@ -50,6 +53,46 @@ orbs:
   publish-docs: infinitered/publish-docs@0.5
 
 commands:
+  prepare-mobile:
+    parameters:
+      platform:
+        type: enum
+        enum: [ios, android]
+    steps:
+      - checkout
+      - node/install:
+          node-version: "22"
+      - run:
+          name: Build current libraries and Electron
+          command: |
+            corepack enable
+            SKIP_LIB_BUILD=1 yarn install --immutable
+            yarn build
+      - run:
+          name: Install Maestro and generate the example app
+          command: |
+            export MAESTRO_VERSION=2.12.1
+            curl -fsSL https://get.maestro.mobile.dev | bash
+            echo 'export PATH="$HOME/.maestro/bin:$PATH"' >> "$BASH_ENV"
+            cd apps/example-app
+            ../../node_modules/.bin/expo prebuild --platform << parameters.platform >> --no-install --skip-dependency-update react,react-native
+  test-mobile:
+    parameters:
+      runner:
+        type: string
+    steps:
+      - run:
+          name: Startup and reload
+          command: << parameters.runner >>
+      - run:
+          name: Fetch and XHR
+          command: << parameters.runner >> --network
+      - run:
+          name: Snapshots, storage, remote navigation and errors
+          command: << parameters.runner >> --debugging
+      - store_artifacts:
+          path: node_modules/.cache/timeline-smoke
+          destination: mobile-smoke
   install-packages:
     description: Install and cache npm packages
     parameters:
@@ -226,6 +269,45 @@ commands:
           destination: installer-smoke
 
 jobs:
+  mobile_ios:
+    <<: *defaults
+    macos:
+      xcode: "27.2"
+    resource_class: m4pro.medium
+    steps:
+      - prepare-mobile:
+          platform: ios
+      - run:
+          name: Build the iOS example app
+          command: |
+            (cd apps/example-app/ios && pod install)
+            xcodebuild -workspace apps/example-app/ios/exampleapp.xcworkspace -scheme exampleapp \
+              -configuration Debug -destination 'generic/platform=iOS Simulator' \
+              -derivedDataPath build/ios ONLY_ACTIVE_ARCH=YES ARCHS=arm64 CODE_SIGNING_ALLOWED=NO
+            echo 'export IOS_APP="$PWD/build/ios/Build/Products/Debug-iphonesimulator/exampleapp.app"' >> "$BASH_ENV"
+      - test-mobile:
+          runner: yarn timeline:smoke --ios
+  mobile_android:
+    <<: *defaults
+    machine:
+      image: android:current
+    resource_class: large.gen2
+    steps:
+      - prepare-mobile:
+          platform: android
+      - run:
+          name: Prepare the Android emulator and Electron display
+          command: |
+            sudo apt-get update
+            alsa=libasound2
+            if apt-cache show libasound2t64 >/dev/null 2>&1; then alsa=libasound2t64; fi
+            sudo apt-get install -y xvfb xauth libgbm1 libgtk-3-0 libnss3 lsof "$alsa"
+            sdkmanager "system-images;android-35;google_apis;x86_64"
+      - run:
+          name: Build the Android example app
+          command: cd apps/example-app/android && ./gradlew :app:assembleDebug -PreactNativeArchitectures=x86_64
+      - test-mobile:
+          runner: xvfb-run -a yarn timeline:smoke --android
   timeline_smoke:
     <<: *defaults
     executor: *node_executor
@@ -470,11 +552,33 @@ jobs:
           command: yarn workspace reactotron-app release:artifacts $CIRCLE_TAG
 
 workflows:
+  mobile_nightly:
+    triggers:
+      - schedule:
+          cron: "0 7 * * *"
+          filters:
+            branches:
+              only: master
+    jobs:
+      - mobile_ios
+      - mobile_android
+  mobile_manual:
+    when:
+      not:
+        equal: ["off", << pipeline.parameters.mobile-smoke >>]
+    jobs:
+      - trust_check
+      - mobile_ios:
+          requires: [trust_check]
+          filters: 'pipeline.parameters.mobile-smoke != "android"'
+      - mobile_android:
+          requires: [trust_check]
+          filters: 'pipeline.parameters.mobile-smoke != "ios"'
   pull_request: # prevents the workflow from running when `force-publish-docs` is true
     when:
       and:
         - not: << pipeline.parameters.force-publish-docs >>
-        - true # Placeholder for correct YAML structure
+        - equal: ["off", << pipeline.parameters.mobile-smoke >>]
     jobs:
       - trust_check:
           filters:
@@ -545,7 +649,7 @@ workflows:
     when:
       and:
         - not: << pipeline.parameters.force-publish-docs >>
-        - true # Placeholder for correct YAML structure
+        - equal: ["off", << pipeline.parameters.mobile-smoke >>]
     jobs:
       - build_and_test:
           filters:

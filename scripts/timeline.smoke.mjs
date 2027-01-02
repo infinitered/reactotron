@@ -8,7 +8,7 @@ import { createRequire } from "node:module"
 import path from "node:path"
 import { getRandomPort } from "get-port-please"
 import { createStore } from "redux"
-import { runIOS } from "./ios.smoke.mjs"
+import { android, runMobile } from "./mobile.smoke.mjs"
 import {
   createSmokeClient,
   captureWindow,
@@ -27,7 +27,15 @@ const require = createRequire(import.meta.url)
 const { reactotronRedux } = require("../lib/reactotron-redux")
 const dist = path.resolve("apps/reactotron-app/dist")
 const id = randomUUID().slice(0, 8)
-const output = path.resolve("node_modules/.cache/timeline-smoke", id)
+const mobile = android || process.argv.includes("--ios")
+const platform = android ? "android" : "ios"
+const scenario = process.argv.includes("--network")
+  ? "network"
+  : process.argv.includes("--debugging")
+    ? "debugging"
+    : "startup"
+const run = mobile ? `${platform}-${scenario}-${id}` : id
+const output = path.resolve("node_modules/.cache/timeline-smoke", run)
 const serverPort = await getRandomPort()
 const clientName = `Timeline-${id}`
 const client = createSmokeClient(clientName, serverPort)
@@ -137,7 +145,7 @@ async function checkStartup(runFlow) {
   const startup = await checkReport("startup")
   await clickToolbarButton("Clear")
   await expectWindowText("cleared Timeline", (text) => text.includes("No Activity"))
-  await runMobileCommand("Show Dev Menu")
+  if (!android) await runMobileCommand("Show Dev Menu")
   assert.notEqual(await checkReport("reload"), startup, "Reload reused the startup marker")
 }
 
@@ -193,7 +201,7 @@ async function checkDebugging(runFlow) {
   )
 }
 
-async function checkNetwork(ios = false) {
+async function checkNetwork() {
   const requests = []
   const server = createServer((request, response) => {
     requests.push(request.url)
@@ -206,7 +214,7 @@ async function checkNetwork(ios = false) {
     const address = server.address()
     assert(address && typeof address !== "string")
     const endpoint = `http://127.0.0.1:${address.port}/orders/${id}`
-    if (ios) {
+    if (mobile) {
       const queries = [
         ["valid", "greeting=hello+world%21", "greeting\nhello world!"],
         ["malformed", "broken=%E0%A4", "broken\n%E0%A4"],
@@ -218,7 +226,7 @@ async function checkNetwork(ios = false) {
           return { transport, key, params, url, preview: `GET ${url.origin}${url.pathname}` }
         })
       )
-      await runIOS(
+      await runMobile(
         serverPort,
         output,
         readWindowText,
@@ -399,10 +407,14 @@ async function restartTimeline(profile, log) {
 async function checkScenario() {
   const profile = createProfile("profile")
   await launchTimeline(profile)
-  if (process.argv.includes("--ios")) {
-    if (process.argv.includes("--network")) return checkNetwork(true)
-    const scenario = process.argv.includes("--debugging") ? checkDebugging : checkStartup
-    return runIOS(serverPort, output, readWindowText, scenario)
+  if (mobile) {
+    if (scenario === "network") return checkNetwork()
+    return runMobile(
+      serverPort,
+      output,
+      readWindowText,
+      scenario === "debugging" ? checkDebugging : checkStartup
+    )
   }
 
   const timeline = await seedTimeline()
@@ -477,10 +489,15 @@ async function checkScenario() {
   }
 }
 
-console.time("Timeline smoke test")
+const started = Date.now()
 const temp = fs.mkdtempSync(path.join(dist, "smoke-"))
 try {
   fs.mkdirSync(output, { recursive: true })
+  process.once("exit", () => {
+    const duration = `Timeline smoke test ${run}: ${Date.now() - started} ms`
+    console.log(duration)
+    if (mobile) fs.writeFileSync(path.join(output, "duration.log"), duration + "\n")
+  })
   // electron-builder puts both bundles beside each other so main.js can load index.html.
   for (const bundle of ["main", "renderer"]) {
     fs.cpSync(path.join(dist, bundle), temp, { recursive: true })
@@ -498,5 +515,4 @@ try {
   } finally {
     fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10 })
   }
-  console.timeEnd("Timeline smoke test")
 }

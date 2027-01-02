@@ -1,0 +1,12 @@
+appId: com.exampleapp
+---
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: "Welcome|Back"
