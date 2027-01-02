@@ -8,7 +8,8 @@ import path from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
 
 const require = createRequire(import.meta.url)
-let devtoolsPort = 9315
+const DEFAULT_DEBUG_PORT = 9315
+let devtoolsPort = DEFAULT_DEBUG_PORT
 let interrupted = false
 const interrupt = () => {
   interrupted = true
@@ -116,8 +117,8 @@ export async function captureWindow(file) {
 }
 
 /** @param {number} serverPort */
-export async function checkPorts(serverPort) {
-  for (const port of [serverPort, devtoolsPort]) {
+export async function checkPorts(serverPort, debugPort = DEFAULT_DEBUG_PORT) {
+  for (const port of [serverPort, debugPort]) {
     if (await isListening(port)) throw new Error(`Port ${port} is taken. Quit Reactotron first.`)
   }
 }
@@ -144,11 +145,11 @@ export async function launch({
   profile,
   log,
   serverPort,
-  debugPort = 9315,
+  debugPort = DEFAULT_DEBUG_PORT,
   extraArgs = [],
 }) {
+  await checkPorts(serverPort, debugPort)
   devtoolsPort = debugPort
-  await checkPorts(serverPort)
   console.log(`Launching ${executable}`)
   const appLog = fs.openSync(log, "w")
   const args = [
