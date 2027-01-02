@@ -131,18 +131,27 @@ async function checkNetwork(ios = false) {
     if (ios) {
       const cases = ["fetch", "xhr"].flatMap((transport) => [
         {
+          transport,
           key: `${transport}-valid`,
           query: "greeting=hello+world%21",
           params: "greeting\nhello world!",
         },
-        { key: `${transport}-malformed`, query: "broken=%E0%A4", params: "broken\n%E0%A4" },
+        {
+          transport,
+          key: `${transport}-malformed`,
+          query: "broken=%E0%A4",
+          params: "broken\n%E0%A4",
+        },
       ])
       await checkIOS(serverPort, output, expectWindowText, readWindowText, {
         endpoint,
         async verify(runFlow) {
-          const previews = cases.map(({ key }) => `GET ${endpoint}/${key}`)
-          await expectWindowText("four mobile requests", (text) =>
-            previews.every((row) => text.includes(row))
+          await expectWindowText("four responses in the app and Timeline", (text) =>
+            cases.every(
+              ({ key, transport }) =>
+                text.includes(`DEBUG\n${transport} 202: accepted-${key}`) &&
+                text.includes(`GET ${endpoint}/${key}`)
+            )
           )
           await runFlow("checkpoint")
           const text = await expectWindowText("responsive app", (text) =>

@@ -5,22 +5,31 @@ import { AppStackScreenProps } from "app/navigators"
 import { colors, spacing } from "app/theme"
 import { useSafeAreaInsetsStyle } from "app/utils/useSafeAreaInsetsStyle"
 
-const fixture = process.env.EXPO_PUBLIC_NETWORK_URL
+const fixtureBaseUrl = process.env.EXPO_PUBLIC_NETWORK_URL
 const valid = "greeting=hello+world%21"
 // Truncated UTF-8 survives URL normalization but makes `decodeURIComponent` throw.
 const malformed = "broken=%E0%A4"
 
 // `fetch` is expo/fetch here and bypasses XHR, so each transport needs its own trigger.
-const sendRequest = (transport: "fetch" | "xhr", id: string, query: string) => {
-  const endpoint = fixture ? `${fixture}/${id}` : "https://jsonplaceholder.typicode.com/todos/1"
+const sendRequest = async (transport: "fetch" | "xhr", id: string, query: string) => {
+  const endpoint = fixtureBaseUrl
+    ? `${fixtureBaseUrl}/${id}`
+    : "https://jsonplaceholder.typicode.com/todos/1"
   const url = `${endpoint}?${query}`
   if (transport === "fetch") {
-    fetch(url, fixture ? { headers: { "x-request-id": id } } : undefined)
+    const response = await fetch(
+      url,
+      fixtureBaseUrl ? { headers: { "x-request-id": id } } : undefined
+    )
+    if (fixtureBaseUrl) console.log(`fetch ${response.status}: ${await response.text()}`)
     return
   }
   const xhr = new XMLHttpRequest()
   xhr.open("GET", url)
-  if (fixture) xhr.setRequestHeader("x-request-id", id)
+  if (fixtureBaseUrl) {
+    xhr.setRequestHeader("x-request-id", id)
+    xhr.onload = () => console.log(`xhr ${xhr.status}: ${xhr.responseText}`)
+  }
   xhr.send()
 }
 
