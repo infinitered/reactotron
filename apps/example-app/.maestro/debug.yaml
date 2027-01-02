@@ -1,0 +1,14 @@
+appId: com.exampleapp
+---
+- launchApp:
+    arguments:
+      RCT_jsLocation: "localhost:${METRO_PORT}"
+- extendedWaitUntil:
+    visible: "State Management: MST"
+    timeout: 60000
+- tapOn: "State Management: MST"
+- tapOn: "Bigger"
+- tapOn: "Welcome|Back"
+- tapOn: "Async Storage"
+- tapOn: "Async Storage SET"
+- assertVisible: "Async Storage REMOVE"
