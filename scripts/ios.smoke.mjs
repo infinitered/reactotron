@@ -12,8 +12,9 @@ import { clickToolbarButton, evaluate, sendCustomCommand, waitFor } from "./desk
  * @param {number} reactotronPort
  * @param {string} output
  * @param {(what: string, matches: (text: string) => boolean) => Promise<string>} expectWindowText
+ * @param {() => Promise<string>} readWindowText
  */
-export async function checkIOS(reactotronPort, output, expectWindowText) {
+export async function checkIOS(reactotronPort, output, expectWindowText, readWindowText) {
   const app = process.env.IOS_APP
   assert(app, "Set IOS_APP to the example app's Debug simulator .app")
   const cwd = path.resolve("apps/example-app")
@@ -60,8 +61,13 @@ export async function checkIOS(reactotronPort, output, expectWindowText) {
     })
     /** @param {string} flow */
     const runFlow = async (flow) => {
+      let pending
       const capture = setInterval(() => {
-        expectWindowText("Timeline during Maestro", () => true).catch(console.warn)
+        pending ??= readWindowText()
+          .catch(console.warn)
+          .finally(() => {
+            pending = undefined
+          })
       }, 1000)
       try {
         await promisify(execFile)(
@@ -82,16 +88,8 @@ export async function checkIOS(reactotronPort, output, expectWindowText) {
         clearInterval(capture)
       }
     }
-    let previous
-    for (const phase of ["startup", "reload"]) {
-      if (phase === "reload") {
-        await clickToolbarButton("Clear")
-        await expectWindowText("cleared Timeline", (text) => text.includes("No Activity"))
-        await evaluate("location.hash = '#/customCommands'")
-        await expectWindowText("dev menu command", (text) => text.includes("Show Dev Menu"))
-        await sendCustomCommand("Show Dev Menu")
-        await evaluate("location.hash = '#/timeline'")
-      }
+    /** @param {string} phase */
+    async function checkReport(phase) {
       await runFlow(phase)
       await expectWindowText(
         `${phase} connection`,
@@ -104,12 +102,20 @@ export async function checkIOS(reactotronPort, output, expectWindowText) {
       )
       const reports = text.match(/Hello from Reactotron! \d+/g) ?? []
       assert.equal(reports.length, 1, phase)
-      assert.notEqual(reports[0], previous, "Reload reused the startup marker")
-      previous = reports[0]
+      return reports[0]
     }
+
+    const startup = await checkReport("startup")
+    await clickToolbarButton("Clear")
+    await expectWindowText("cleared Timeline", (text) => text.includes("No Activity"))
+    await evaluate("location.hash = '#/customCommands'")
+    await expectWindowText("dev menu command", (text) => text.includes("Show Dev Menu"))
+    await sendCustomCommand("Show Dev Menu")
+    await evaluate("location.hash = '#/timeline'")
+    assert.notEqual(await checkReport("reload"), startup, "Reload reused the startup marker")
   } catch (error) {
     if (!device) throw error
-    await expectWindowText("failure history", () => true).catch(console.warn)
+    await readWindowText().catch(console.warn)
     try {
       sim("io", device, "screenshot", path.join(output, "ios.png"))
     } catch (captureError) {

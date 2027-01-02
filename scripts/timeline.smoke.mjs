@@ -49,11 +49,17 @@ const markers = {
 
 /** @type {string[]} */
 const history = []
+
+async function readWindowText() {
+  const text = await evaluate("document.body.innerText")
+  if (text !== history.at(-1)) history.push(text)
+  return text
+}
+
 /** @param {string} what @param {(text: string) => boolean} matches */
 function expectWindowText(what, matches) {
   return waitFor(what, async () => {
-    const text = await evaluate("document.body.innerText")
-    if (text !== history.at(-1)) history.push(text)
+    const text = await readWindowText()
     return matches(text) && text
   })
 }
@@ -233,9 +239,7 @@ async function launchTimeline(profile, log = "reactotron.log") {
   await expectWindowText("initial status", (text) => text.includes("Waiting for connection"))
 }
 
-/** @param {string} profile @param {string} [log] */
-async function launchAndSeedTimeline(profile, log) {
-  await launchTimeline(profile, log)
+async function seedTimeline() {
   client.connect()
   await expectWindowText("connected status", (text) => text.includes(`${clientName} |`))
 
@@ -257,28 +261,24 @@ async function launchAndSeedTimeline(profile, log) {
 async function restartTimeline(profile, log) {
   client.close()
   await closeWindow()
-  return launchAndSeedTimeline(profile, log)
+  await launchTimeline(profile, log)
+  return seedTimeline()
 }
 
-console.time("Timeline smoke test")
-const temp = fs.mkdtempSync(path.join(dist, "smoke-"))
-try {
-  fs.mkdirSync(output, { recursive: true })
-  // electron-builder puts both bundles beside each other so main.js can load index.html.
-  for (const bundle of ["main", "renderer"]) {
-    fs.cpSync(path.join(dist, bundle), temp, { recursive: true })
-  }
+async function checkScenario() {
   const profile = createProfile("profile")
-  const ios = process.argv.includes("--ios")
-  const timeline = ios ? await launchTimeline(profile) : await launchAndSeedTimeline(profile)
-  if (ios) {
-    await checkIOS(serverPort, output, expectWindowText)
-  } else if (process.argv.includes("--preferences")) {
+  await launchTimeline(profile)
+  if (process.argv.includes("--ios")) {
+    return checkIOS(serverPort, output, expectWindowText, readWindowText)
+  }
+
+  const timeline = await seedTimeline()
+  if (process.argv.includes("--preferences")) {
     const preference = 'localStorage.getItem("ReactotronTimelineReversedOrder")'
     /** @param {string} text */
     const oldestFirst = (text) =>
       text.includes(markers.log) && text.indexOf(markers.log) < text.indexOf(markers.display)
-    assert(timeline && !oldestFirst(timeline))
+    assert(!oldestFirst(timeline))
     await clickToolbarButton("Reverse Order")
     await expectWindowText("oldest entry first", oldestFirst)
     assert.equal(await evaluate(preference), "reversed")
@@ -344,6 +344,17 @@ try {
       (text) => text.includes("Waiting for connection") && text.includes("No Activity")
     )
   }
+}
+
+console.time("Timeline smoke test")
+const temp = fs.mkdtempSync(path.join(dist, "smoke-"))
+try {
+  fs.mkdirSync(output, { recursive: true })
+  // electron-builder puts both bundles beside each other so main.js can load index.html.
+  for (const bundle of ["main", "renderer"]) {
+    fs.cpSync(path.join(dist, bundle), temp, { recursive: true })
+  }
+  await checkScenario()
 } catch (error) {
   console.error(error, "Artifacts:", output)
   process.exitCode = 1
