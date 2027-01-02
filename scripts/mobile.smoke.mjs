@@ -122,7 +122,8 @@ export async function runMobile(reactotronPort, output, readWindowText, scenario
       device = serial
       await waitFor(
         "Android boot",
-        async () => adb("shell", "getprop", "sys.boot_completed") === "1"
+        async () => adb("shell", "getprop", "sys.boot_completed") === "1",
+        5 * 60 * 1000 // a cold boot on CI can take over two minutes
       )
       for (const scale of [
         "window_animation_scale",

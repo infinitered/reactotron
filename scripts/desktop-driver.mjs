@@ -50,8 +50,8 @@ export function assertRunning(what, cause) {
  * Each check must limit its own time, because the deadline only applies between checks.
  * @template T @param {string} what @param {() => Promise<T>} check
  */
-export async function waitFor(what, check) {
-  const deadline = Date.now() + WAIT_TIMEOUT
+export async function waitFor(what, check, timeout = WAIT_TIMEOUT) {
+  const deadline = Date.now() + timeout
   let cause
   while (Date.now() < deadline) {
     let result
