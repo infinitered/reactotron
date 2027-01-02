@@ -114,9 +114,9 @@ test("two reconnects preserve one command invocation and one Redux report per tr
   const reset = jest.fn()
   app.onCustomCommand("reset", reset)
   async function connectAndWaitForResetRegistration() {
-    await connect(app, relay)
-    await until(() =>
-      relay.customCommands.get("integration-app")?.some((c) => c.command === "reset")
+    await server.nextCommand("customCommand.register", () => app.connect(), "integration-app")
+    expect(relay.customCommands.get("integration-app")).toContainEqual(
+      expect.objectContaining({ command: "reset" })
     )
   }
 
