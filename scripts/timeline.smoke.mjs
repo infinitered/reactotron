@@ -115,8 +115,10 @@ async function checkCommands() {
   assert.deepEqual(calls, [expected, checkpoint])
 }
 
-async function checkNetwork() {
+async function checkNetwork(ios = false) {
+  const requests = []
   const server = createServer((request, response) => {
+    requests.push(request.url)
     response.writeHead(202, { "x-trace-id": `trace-${id}` })
     response.end(`accepted-${request.headers["x-request-id"]}`)
   })
@@ -126,6 +128,39 @@ async function checkNetwork() {
     const address = server.address()
     assert(address && typeof address !== "string")
     const endpoint = `http://127.0.0.1:${address.port}/orders/${id}`
+    if (ios) {
+      const cases = ["fetch", "xhr"].flatMap((transport) => [
+        {
+          key: `${transport}-valid`,
+          query: "greeting=hello+world%21",
+          params: "greeting\nhello world!",
+        },
+        { key: `${transport}-malformed`, query: "broken=%E0%A4", params: "broken\n%E0%A4" },
+      ])
+      await checkIOS(serverPort, output, expectWindowText, readWindowText, {
+        endpoint,
+        async verify(runFlow) {
+          const previews = cases.map(({ key }) => `GET ${endpoint}/${key}`)
+          await expectWindowText("four mobile requests", (text) =>
+            previews.every((row) => text.includes(row))
+          )
+          await runFlow("checkpoint")
+          const text = await expectWindowText("responsive app", (text) =>
+            text.includes("This is a console.debug()")
+          )
+          assert.deepEqual(
+            requests.sort(),
+            cases.map(({ key, query }) => `/orders/${id}/${key}?${query}`).sort()
+          )
+          for (const { key, query, params } of cases) {
+            const url = new URL(`${endpoint}/${key}?${query}`)
+            assert.equal(text.split(`GET ${endpoint}/${key}`).length - 1, 1, key)
+            await checkExchange(url, key, params)
+          }
+        },
+      })
+      return
+    }
     const url = new URL(`${endpoint}?region=west-${id}`)
     const headers = { "x-request-id": `request-${id}` }
     const start = Date.now()
@@ -148,22 +183,32 @@ async function checkNetwork() {
     const preview = `GET ${endpoint}`
     const timeline = await expectWindowText("network row", (text) => text.includes(preview))
     assert.equal(timeline.split("API RESPONSE").length - 1, 1)
-    await clickLabel(preview)
-    await expectWindowText("expanded network status", (text) =>
-      text.includes(`${url.href}\nStatus Code\n202\n`)
-    )
+    await checkExchange(url, `request-${id}`, `region\nwest-${id}`)
   } finally {
     server.close()
+    server.closeAllConnections()
   }
+}
+
+/** @param {URL} url @param {string} requestId @param {string} params */
+async function checkExchange(url, requestId, params) {
+  const preview = `GET ${url.origin}${url.pathname}`
+  await clickLabel(preview)
+  await expectWindowText("expanded network status", (text) =>
+    text.includes(`${url.href}\nStatus Code\n202\n`)
+  )
   for (const [tab, expectedText] of [
-    ["Request Headers", `x-request-id\nrequest-${id}`],
-    ["Request Params", `region\nwest-${id}`],
+    ["Request Headers", `x-request-id\n${requestId}`],
+    ["Request Params", params],
     ["Response Headers", `x-trace-id\ntrace-${id}`],
-    ["Response", `accepted-request-${id}`],
+    ["Response", `accepted-${requestId}`],
   ]) {
     await clickLabel(tab)
     await expectWindowText(tab, (text) => text.includes(`\n${expectedText}\n`))
   }
+  await evaluate(`[...document.querySelectorAll("div")].find(el =>
+    el.innerText === ${JSON.stringify(url.href)}).parentElement.previousElementSibling.click()`)
+  await expectWindowText("collapsed network row", (text) => text.includes(preview))
 }
 
 async function checkFilters() {
@@ -269,6 +314,7 @@ async function checkScenario() {
   const profile = createProfile("profile")
   await launchTimeline(profile)
   if (process.argv.includes("--ios")) {
+    if (process.argv.includes("--network")) return checkNetwork(true)
     return checkIOS(serverPort, output, expectWindowText, readWindowText)
   }
 

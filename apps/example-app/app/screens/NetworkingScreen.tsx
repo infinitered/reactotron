@@ -5,14 +5,22 @@ import { AppStackScreenProps } from "app/navigators"
 import { colors, spacing } from "app/theme"
 import { useSafeAreaInsetsStyle } from "app/utils/useSafeAreaInsetsStyle"
 
-const QUERY_URL = "https://jsonplaceholder.typicode.com/todos/1?greeting=hello+world%21"
+const fixture = process.env.EXPO_PUBLIC_NETWORK_URL
+const valid = "greeting=hello+world%21"
 // Truncated UTF-8 survives URL normalization but makes `decodeURIComponent` throw.
-const MALFORMED_QUERY_URL = "https://jsonplaceholder.typicode.com/todos/1?broken=%E0%A4"
+const malformed = "broken=%E0%A4"
 
 // `fetch` is expo/fetch here and bypasses XHR, so each transport needs its own trigger.
-const sendXhr = (url: string) => {
+const sendRequest = (transport: "fetch" | "xhr", id: string, query: string) => {
+  const endpoint = fixture ? `${fixture}/${id}` : "https://jsonplaceholder.typicode.com/todos/1"
+  const url = `${endpoint}?${query}`
+  if (transport === "fetch") {
+    fetch(url, fixture ? { headers: { "x-request-id": id } } : undefined)
+    return
+  }
   const xhr = new XMLHttpRequest()
   xhr.open("GET", url)
+  if (fixture) xhr.setRequestHeader("x-request-id", id)
   xhr.send()
 }
 
@@ -50,14 +58,22 @@ export const NetworkingScreen: React.FC<NetworkingScreenProps> = function Networ
             }
           }}
         />
-        {[
-          { text: "fetch with query params", onPress: () => fetch(QUERY_URL) },
-          { text: "XHR with query params", onPress: () => sendXhr(QUERY_URL) },
-          { text: "fetch with malformed query", onPress: () => fetch(MALFORMED_QUERY_URL) },
-          { text: "XHR with malformed query", onPress: () => sendXhr(MALFORMED_QUERY_URL) },
-        ].map(({ text, onPress }) => (
-          <Button key={text} text={text} textStyle={$darkText} style={$button} onPress={onPress} />
-        ))}
+        {[valid, malformed].flatMap((query) =>
+          (["fetch", "xhr"] as const).map((transport) => {
+            const broken = query === malformed
+            const id = `${transport}-${broken ? "malformed" : "valid"}`
+            return (
+              <Button
+                key={id}
+                testID={id}
+                text={`${transport === "xhr" ? "XHR" : "fetch"} with ${broken ? "malformed query" : "query params"}`}
+                textStyle={$darkText}
+                style={$button}
+                onPress={() => sendRequest(transport, id, query)}
+              />
+            )
+          })
+        )}
       </View>
     </ScrollView>
   )

@@ -1,0 +1,6 @@
+appId: com.exampleapp
+---
+- tapOn: "Welcome|Back"
+- tapOn: "Logging"
+- tapOn:
+    id: "log-debug"

@@ -13,8 +13,9 @@ import { clickToolbarButton, evaluate, sendCustomCommand, waitFor } from "./desk
  * @param {string} output
  * @param {(what: string, matches: (text: string) => boolean) => Promise<string>} expectWindowText
  * @param {() => Promise<string>} readWindowText
+ * @param {{endpoint: string, verify: (runFlow: (flow: string) => Promise<void>) => Promise<void>}} [network]
  */
-export async function checkIOS(reactotronPort, output, expectWindowText, readWindowText) {
+export async function checkIOS(reactotronPort, output, expectWindowText, readWindowText, network) {
   const app = process.env.IOS_APP
   assert(app, "Set IOS_APP to the example app's Debug simulator .app")
   const cwd = path.resolve("apps/example-app")
@@ -40,7 +41,12 @@ export async function checkIOS(reactotronPort, output, expectWindowText, readWin
     ["../../node_modules/expo/bin/cli", "start", "--localhost", "--port", metroPort],
     {
       cwd,
-      env: { ...process.env, CI: "1", EXPO_PUBLIC_REACTOTRON_PORT: String(reactotronPort) },
+      env: {
+        ...process.env,
+        CI: "1",
+        EXPO_PUBLIC_REACTOTRON_PORT: String(reactotronPort),
+        EXPO_PUBLIC_NETWORK_URL: network?.endpoint,
+      },
       stdio: ["ignore", log, log],
     }
   )
@@ -87,6 +93,11 @@ export async function checkIOS(reactotronPort, output, expectWindowText, readWin
       } finally {
         clearInterval(capture)
       }
+    }
+    if (network) {
+      await runFlow("network")
+      await network.verify(runFlow)
+      return
     }
     /** @param {string} phase */
     async function checkReport(phase) {
