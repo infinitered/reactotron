@@ -20,7 +20,8 @@ const dist = path.resolve("apps/reactotron-app/dist")
 const id = randomUUID().slice(0, 8)
 const output = path.resolve("node_modules/.cache/timeline-smoke", id)
 const serverPort = await getRandomPort()
-const client = createSmokeClient(`Timeline-${id}`, serverPort)
+const clientName = `Timeline-${id}`
+const client = createSmokeClient(clientName, serverPort)
 const markers = {
   log: `log-${id}`,
   warning: `warning-${id}`,
@@ -64,7 +65,7 @@ try {
   await waitFor("Timeline navigation", () => evaluate("location.hash = '#/timeline'"))
   await expectTimeline("initial status", (text) => text.includes("Waiting for connection"))
   client.connect()
-  await expectTimeline("connected status", (text) => text.includes(`Timeline-${id} |`))
+  await expectTimeline("connected status", (text) => text.includes(`${clientName} |`))
 
   client.log(markers.log)
   client.warn(markers.warning)

@@ -9,10 +9,10 @@ async function setUp(options?: Record<string, unknown>) {
   await connect(app, server.relay)
 
   async function roundTrip(value: unknown) {
-    const before = server.received("display").length
-    app.send("display", { name: "value", value: { value } })
-    await until(() => server.received("display").length > before)
-    return server.received("display")[before].payload.value.value
+    const display = await server.nextCommand("display", () =>
+      app.send("display", { name: "value", value: { value } })
+    )
+    return display.payload.value.value
   }
 
   return { ...server, app, roundTrip }

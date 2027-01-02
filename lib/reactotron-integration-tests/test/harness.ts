@@ -13,9 +13,11 @@ const relays: Relay[] = []
 const apps: any[] = []
 const sockets: WebSocket[] = []
 
-export async function until(condition: () => boolean) {
+export async function until<T>(condition: () => T) {
   const deadline = Date.now() + 3000
-  while (!condition()) {
+  while (true) {
+    const result = condition()
+    if (result) return result
     if (Date.now() > deadline) throw new Error("Timed out")
     await new Promise((resolve) => setTimeout(resolve, 10))
   }
@@ -28,12 +30,18 @@ export async function startRelay(port?: number) {
   relay.start()
   relays.push(relay)
 
-  const received = (type: string, clientId?: string) =>
-    commands.filter(
-      (command) =>
-        command.type === type && (clientId === undefined || command.clientId === clientId)
-    )
-  return { relay, commands, received, port: relay.options.port }
+  const matches = (type: string, clientId?: string) => (command: any) =>
+    command.type === type && (clientId === undefined || command.clientId === clientId)
+  const received = (type: string, clientId?: string) => commands.filter(matches(type, clientId))
+
+  function nextCommand(type: string, send: () => void, clientId?: string) {
+    const start = commands.length
+    const match = matches(type, clientId)
+    send()
+    return until(() => commands.find((command, index) => index >= start && match(command)))
+  }
+
+  return { relay, commands, received, nextCommand, port: relay.options.port }
 }
 
 export function createSocket(url: string) {

@@ -34,13 +34,13 @@ async function isListening(port) {
 /** @type {import("node:child_process").ChildProcess | undefined} */
 let app
 
-const hasExited = () => app?.exitCode != null || Boolean(app?.signalCode)
+const exitReason = () => app?.exitCode ?? app?.signalCode
 
 /** @param {string} what @param {unknown} [cause] */
 export function assertRunning(what, cause) {
   if (interrupted) throw new Error(`Interrupted while waiting for ${what}`)
-  if (!hasExited()) return
-  const reason = app?.exitCode ?? app?.signalCode
+  const reason = exitReason()
+  if (reason == null) return
   throw new Error(`Reactotron exited (${reason}) while waiting for ${what}`, { cause })
 }
 
@@ -135,7 +135,7 @@ export function createSmokeClient(name, port) {
 }
 
 export function isRunning() {
-  return Boolean(app?.pid) && !hasExited()
+  return Boolean(app?.pid) && exitReason() == null
 }
 
 /** @param {{executable: string, profile: string, log: string, serverPort: number, debugPort?: number, extraArgs?: string[]}} options */
@@ -167,13 +167,13 @@ export async function launch({
 }
 
 export async function stopApp() {
-  if (!app?.pid || hasExited()) return
+  if (!app?.pid || exitReason() != null) return
   const exited = once(app, "exit")
   if (process.platform === "win32")
     execFileSync("taskkill", ["/pid", `${app.pid}`, "/T", "/F"], { timeout: REQUEST_TIMEOUT })
   else process.kill(-app.pid)
   await Promise.race([exited, sleep(REQUEST_TIMEOUT, undefined, { ref: false })])
-  if (!hasExited() && process.platform !== "win32") {
+  if (exitReason() == null && process.platform !== "win32") {
     process.kill(-app.pid, "SIGKILL")
     await exited
   }

@@ -1,11 +1,11 @@
 import { reactotronRedux } from "reactotron-redux"
 import { createStore } from "redux"
-import { cleanUp, connect, createApp, startRelay, until } from "./harness"
+import { cleanUp, connect, createApp, startRelay } from "./harness"
 
 afterEach(cleanUp)
 
 async function setUp() {
-  const { relay, received, port } = await startRelay()
+  const { relay, received, nextCommand, port } = await startRelay()
 
   async function connectStore(clientId: string, count: number) {
     const app = createApp(port, { getClientId: async () => clientId })
@@ -24,11 +24,12 @@ async function setUp() {
   const second = await connectStore("second", 10)
 
   async function snapshot(clientId: string) {
-    const responses = () => received("state.backup.response", clientId)
-    const before = responses().length
-    relay.send("state.backup.request", {}, clientId)
-    await until(() => responses().length > before)
-    return responses()[before].payload.state
+    const backup = await nextCommand(
+      "state.backup.response",
+      () => relay.send("state.backup.request", {}, clientId),
+      clientId
+    )
+    return backup.payload.state
   }
 
   return { relay, received, first, second, snapshot }
