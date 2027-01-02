@@ -346,7 +346,9 @@ jobs:
           name: Install Xvfb and Electron libraries
           command: |
             sudo apt-get update
-            sudo apt-get install -y xvfb xauth libgbm1 libasound2 libgtk-3-0 libnss3
+            alsa=libasound2
+            if apt-cache show libasound2t64 >/dev/null 2>&1; then alsa=libasound2t64; fi
+            sudo apt-get install -y xvfb xauth libgbm1 libgtk-3-0 libnss3 "$alsa"
       - run:
           name: Exercise the Electron Timeline
           command: xvfb-run -a yarn timeline:smoke
