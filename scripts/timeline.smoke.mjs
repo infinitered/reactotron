@@ -149,6 +149,13 @@ async function runMobileCommand(title) {
   await evaluate("location.hash = '#/timeline'")
 }
 
+const snapshotRows = `document.querySelectorAll('[data-tip="Restore Snapshot"]')`
+
+async function addSnapshot() {
+  await expectWindowText("empty snapshots", (text) => text.includes("No Snapshots"))
+  await clickToolbarButton("Add Snapshot")
+}
+
 /** @param {(flow: string) => Promise<void>} runFlow */
 async function checkDebugging(runFlow) {
   await runFlow("debug")
@@ -156,20 +163,18 @@ async function checkDebugging(runFlow) {
     text.includes(`ASYNC STORAGE\nsetItem: singleSet-${serverPort}`)
   )
   await evaluate("location.hash = '#/state/snapshots'")
-  await expectWindowText("empty snapshots", (text) => text.includes("No Snapshots"))
-  await clickToolbarButton("Add Snapshot")
+  await addSnapshot()
   await runMobileCommand("Go Back")
   await expectWindowText("snapshot checkpoint", (text) => text.includes("DEBUG\nGoing back"))
   await evaluate("location.hash = '#/state/snapshots'")
-  const rows = `document.querySelectorAll('[data-tip="Restore Snapshot"]')`
-  await waitFor("saved snapshots", () => evaluate(`${rows}.length >= 2`))
-  await evaluate(`${rows}.forEach(button => button.parentElement.click())`)
+  await waitFor("saved snapshots", () => evaluate(`${snapshotRows}.length >= 2`))
+  await evaluate(`${snapshotRows}.forEach(button => button.parentElement.click())`)
   await expectWindowText(
     "expanded snapshots",
     (text) => text.includes("size:140") && text.includes("size:80")
   )
   const snapshots = await evaluate(
-    `Array.from(${rows}, button => button.parentElement.nextElementSibling.innerText)`
+    `Array.from(${snapshotRows}, button => button.parentElement.nextElementSibling.innerText)`
   )
   assert.equal(snapshots.length, 2)
   assert.match(
@@ -202,20 +207,17 @@ async function checkNetwork(ios = false) {
     assert(address && typeof address !== "string")
     const endpoint = `http://127.0.0.1:${address.port}/orders/${id}`
     if (ios) {
-      const cases = ["fetch", "xhr"].flatMap((transport) => [
-        {
-          transport,
-          key: `${transport}-valid`,
-          query: "greeting=hello+world%21",
-          params: "greeting\nhello world!",
-        },
-        {
-          transport,
-          key: `${transport}-malformed`,
-          query: "broken=%E0%A4",
-          params: "broken\n%E0%A4",
-        },
-      ])
+      const queries = [
+        ["valid", "greeting=hello+world%21", "greeting\nhello world!"],
+        ["malformed", "broken=%E0%A4", "broken\n%E0%A4"],
+      ]
+      const cases = ["fetch", "xhr"].flatMap((transport) =>
+        queries.map(([name, query, params]) => {
+          const key = `${transport}-${name}`
+          const url = new URL(`${endpoint}/${key}?${query}`)
+          return { transport, key, params, url, preview: `GET ${url.origin}${url.pathname}` }
+        })
+      )
       await runIOS(
         serverPort,
         output,
@@ -224,9 +226,8 @@ async function checkNetwork(ios = false) {
           await runFlow("network")
           await expectWindowText("four responses in the app and Timeline", (text) =>
             cases.every(
-              ({ key, transport }) =>
-                text.includes(`DEBUG\n${transport} 202: accepted-${key}`) &&
-                text.includes(`GET ${endpoint}/${key}`)
+              ({ key, transport, preview }) =>
+                text.includes(`DEBUG\n${transport} 202: accepted-${key}`) && text.includes(preview)
             )
           )
           await runFlow("checkpoint")
@@ -235,11 +236,10 @@ async function checkNetwork(ios = false) {
           )
           assert.deepEqual(
             requests.sort(),
-            cases.map(({ key, query }) => `/orders/${id}/${key}?${query}`).sort()
+            cases.map(({ url }) => url.pathname + url.search).sort()
           )
-          for (const { key, query, params } of cases) {
-            const url = new URL(`${endpoint}/${key}?${query}`)
-            assert.equal(text.split(`GET ${endpoint}/${key}`).length - 1, 1, key)
+          for (const { key, url, params, preview } of cases) {
+            assert.equal(text.split(preview).length - 1, 1, key)
             await checkExchange(url, key, params)
           }
         },
@@ -401,9 +401,8 @@ async function checkScenario() {
   await launchTimeline(profile)
   if (process.argv.includes("--ios")) {
     if (process.argv.includes("--network")) return checkNetwork(true)
-    if (process.argv.includes("--debugging"))
-      return runIOS(serverPort, output, readWindowText, checkDebugging)
-    return runIOS(serverPort, output, readWindowText, checkStartup)
+    const scenario = process.argv.includes("--debugging") ? checkDebugging : checkStartup
+    return runIOS(serverPort, output, readWindowText, scenario)
   }
 
   const timeline = await seedTimeline()
@@ -433,10 +432,8 @@ async function checkScenario() {
     const shippedRow = `\norder.status\n${shipped}\n`
     await expectWindowText("initial state", (text) => text.includes(pendingRow))
     await clickLabel("Snapshots")
-    await expectWindowText("empty snapshots", (text) => text.includes("No Snapshots"))
-    await clickToolbarButton("Add Snapshot")
-    const snapshotReady = () =>
-      evaluate(`document.querySelectorAll('[data-tip="Restore Snapshot"]').length === 1`)
+    await addSnapshot()
+    const snapshotReady = () => evaluate(`${snapshotRows}.length === 1`)
     await waitFor("saved snapshot", snapshotReady)
 
     await clickLabel("Subscriptions")

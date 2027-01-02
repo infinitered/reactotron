@@ -10,7 +10,7 @@ async function setUp(options?: Record<string, unknown>) {
 
   async function roundTrip(value: unknown) {
     const display = await server.nextCommand("display", () =>
-      app.send("display", { name: "value", value: { value } })
+      app.display({ name: "value", value: { value } })
     )
     return display.payload.value.value
   }
