@@ -41,6 +41,21 @@ function expectTimeline(what, matches) {
   })
 }
 
+/** @param {string} tip */
+function clickToolbarButton(tip) {
+  return evaluate(`document.querySelector('[data-tip="${tip}"]').click()`)
+}
+
+const keyCodes = { Backspace: 8, Escape: 27 }
+/** @param {keyof typeof keyCodes} key */
+function keyDown(key) {
+  return devtools("Input.dispatchKeyEvent", {
+    type: "keyDown",
+    key,
+    windowsVirtualKeyCode: keyCodes[key],
+  })
+}
+
 /** @param {string} label */
 async function clickLabel(label) {
   await evaluate(`[...document.querySelectorAll("span, div")].find(el =>
@@ -50,13 +65,12 @@ async function clickLabel(label) {
 async function checkFilters() {
   const first = Object.values(markers)
   const second = [`other-debug-${id}`, `other-custom-${id}`]
+  const allMarkers = [...first, ...second]
   /** @param {string} what @param {string[]} visible */
   function expectRows(what, visible) {
     return expectTimeline(what, (text) => {
       const lines = text.split("\n")
-      return [...first, ...second].every(
-        (marker) => lines.includes(marker) === visible.includes(marker)
-      )
+      return allMarkers.every((marker) => lines.includes(marker) === visible.includes(marker))
     })
   }
 
@@ -68,28 +82,20 @@ async function checkFilters() {
     await expectTimeline("both connections", (text) => text.includes(footer))
     other.log(second[0])
     other.display({ name: "CUSTOM", preview: second[1], value: id })
-    await evaluate(`document.querySelector('[data-tip="Search"]').click()`)
+    await clickToolbarButton("Search")
     await waitFor("focused search field", () => evaluate("document.activeElement.matches('input')"))
     await devtools("Input.insertText", { text: markers.log })
     await expectRows("search results", [markers.log])
     await evaluate("document.activeElement.select()")
-    await devtools("Input.dispatchKeyEvent", {
-      type: "keyDown",
-      key: "Backspace",
-      windowsVirtualKeyCode: 8,
-    })
+    await keyDown("Backspace")
     await expectRows("cleared search", first)
 
-    await evaluate(`document.querySelector('[data-tip="Filter"]').click()`)
+    await clickToolbarButton("Filter")
     await expectTimeline("filter dialog", (text) => text.includes("Check all"))
     await clickLabel("Log")
     await expectRows("hidden logs", [markers.display])
     await clickLabel("Check all")
-    await devtools("Input.dispatchKeyEvent", {
-      type: "keyDown",
-      key: "Escape",
-      windowsVirtualKeyCode: 27,
-    })
+    await keyDown("Escape")
     await expectTimeline("closed filter dialog", (text) => !text.includes("Check all"))
     await expectRows("reset filters", first)
 
@@ -147,7 +153,7 @@ try {
   if (process.argv.includes("--filters")) {
     await checkFilters()
   } else {
-    await evaluate(`document.querySelector('[data-tip="Clear"]').click()`)
+    await clickToolbarButton("Clear")
     client.log(`fresh-${id}`)
     const cleared = await expectTimeline("fresh log after clearing", (text) =>
       text.includes(`DEBUG\nfresh-${id}`)

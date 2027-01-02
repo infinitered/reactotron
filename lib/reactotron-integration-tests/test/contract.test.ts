@@ -67,11 +67,10 @@ test("a nested display preserves dates and marks circular references", async () 
 })
 
 test("an error log carries its message and stack", async () => {
-  const { app, received } = await setUp()
+  const { app, nextCommand } = await setUp()
   const error = new Error("Upload failed")
-  app.error(error.message, error.stack)
-  await until(() => received("log").length > 0)
-  expect(received("log")[0].payload).toMatchObject({
+  const log = await nextCommand("log", () => app.error(error.message, error.stack))
+  expect(log.payload).toMatchObject({
     level: "error",
     message: "Upload failed",
     stack: error.stack,
