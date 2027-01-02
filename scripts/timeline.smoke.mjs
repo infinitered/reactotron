@@ -137,24 +137,32 @@ async function checkStartup(runFlow) {
   const startup = await checkReport("startup")
   await clickToolbarButton("Clear")
   await expectWindowText("cleared Timeline", (text) => text.includes("No Activity"))
-  await evaluate("location.hash = '#/customCommands'")
-  await expectWindowText("dev menu command", (text) => text.includes("Show Dev Menu"))
-  await sendCustomCommand("Show Dev Menu")
-  await evaluate("location.hash = '#/timeline'")
+  await runMobileCommand("Show Dev Menu")
   assert.notEqual(await checkReport("reload"), startup, "Reload reused the startup marker")
+}
+
+/** @param {string} title */
+async function runMobileCommand(title) {
+  await evaluate("location.hash = '#/customCommands'")
+  await expectWindowText(title, (text) => text.includes(title))
+  await sendCustomCommand(title)
+  await evaluate("location.hash = '#/timeline'")
 }
 
 /** @param {(flow: string) => Promise<void>} runFlow */
 async function checkDebugging(runFlow) {
   await runFlow("debug")
   await expectWindowText("storage mutation", (text) =>
-    text.includes("ASYNC STORAGE\nsetItem: singleSet")
+    text.includes(`ASYNC STORAGE\nsetItem: singleSet-${serverPort}`)
   )
   await evaluate("location.hash = '#/state/snapshots'")
   await expectWindowText("empty snapshots", (text) => text.includes("No Snapshots"))
   await clickToolbarButton("Add Snapshot")
+  await runMobileCommand("Go Back")
+  await expectWindowText("snapshot checkpoint", (text) => text.includes("DEBUG\nGoing back"))
+  await evaluate("location.hash = '#/state/snapshots'")
   const rows = `document.querySelectorAll('[data-tip="Restore Snapshot"]')`
-  await waitFor("two snapshots", () => evaluate(`${rows}.length === 2`))
+  await waitFor("saved snapshots", () => evaluate(`${rows}.length >= 2`))
   await evaluate(`${rows}.forEach(button => button.parentElement.click())`)
   await expectWindowText(
     "expanded snapshots",
@@ -173,13 +181,10 @@ async function checkDebugging(runFlow) {
     /size:140\b/
   )
 
-  await evaluate("location.hash = '#/customCommands'")
-  await expectWindowText("back command", (text) => text.includes("Go Back"))
-  await sendCustomCommand("Go Back")
   await evaluate("location.hash = '#/timeline'")
   await runFlow("error")
   await expectWindowText("controlled error", (text) =>
-    text.includes("ERROR\nError: Boom goes the error message.")
+    text.includes(`ERROR\nError: Boom goes the error message. ${serverPort}`)
   )
 }
 

@@ -17,7 +17,8 @@ export const ErrorGeneratorScreen: React.FC<ErrorGeneratorScreenProps> =
     const bomb = () => {
       console.log("wait for it...")
       setTimeout(() => {
-        throw new Error("Boom goes the error message.")
+        const port = process.env.EXPO_PUBLIC_REACTOTRON_PORT
+        throw new Error(`Boom goes the error message.${port ? ` ${port}` : ""}`)
       }, 500)
     }
     const silentBomb = () => {
