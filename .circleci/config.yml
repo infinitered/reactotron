@@ -246,6 +246,9 @@ jobs:
       - run:
           name: Inspect network details in the Timeline
           command: xvfb-run -a yarn timeline:smoke --network
+      - run:
+          name: Subscribe to Redux state and restore a snapshot
+          command: xvfb-run -a yarn timeline:smoke --state
       - store_artifacts:
           path: node_modules/.cache/timeline-smoke
           destination: timeline-smoke

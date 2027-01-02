@@ -7,6 +7,7 @@ import { createServer } from "node:http"
 import { createRequire } from "node:module"
 import path from "node:path"
 import { getRandomPort } from "get-port-please"
+import { createStore } from "redux"
 import {
   createSmokeClient,
   captureWindow,
@@ -19,12 +20,21 @@ import {
 } from "./desktop-driver.mjs"
 
 const require = createRequire(import.meta.url)
+const { reactotronRedux } = require("../lib/reactotron-redux")
 const dist = path.resolve("apps/reactotron-app/dist")
 const id = randomUUID().slice(0, 8)
 const output = path.resolve("node_modules/.cache/timeline-smoke", id)
 const serverPort = await getRandomPort()
 const clientName = `Timeline-${id}`
 const client = createSmokeClient(clientName, serverPort)
+const initial = { order: { status: `pending-${id}` } }
+const store = process.argv.includes("--state")
+  ? createStore(
+      (state = initial, action) =>
+        action.type === "ship" ? { order: { status: `shipped-${id}` } } : state,
+      client.use(reactotronRedux()).createEnhancer()
+    )
+  : undefined
 const markers = {
   log: `log-${id}`,
   warning: `warning-${id}`,
@@ -48,12 +58,13 @@ function clickToolbarButton(tip) {
   return evaluate(`document.querySelector('[data-tip="${tip}"]').click()`)
 }
 
-const keyCodes = { Backspace: 8, Escape: 27 }
+const keyCodes = { Backspace: 8, Escape: 27, Enter: 13 }
 /** @param {keyof typeof keyCodes} key */
 function keyDown(key) {
   return devtools("Input.dispatchKeyEvent", {
     type: "keyDown",
     key,
+    text: key === "Enter" ? "\r" : undefined,
     windowsVirtualKeyCode: keyCodes[key],
   })
 }
@@ -203,7 +214,42 @@ try {
       text.includes(`CUSTOM\n${markers.display}`)
   )
 
-  if (process.argv.includes("--network")) {
+  if (store) {
+    await evaluate("location.hash = '#/state/subscriptions'")
+    await expectTimeline("empty subscriptions", (text) => text.includes("No Subscriptions"))
+    await clickToolbarButton("Add")
+    await waitFor("subscription input", () => evaluate("document.activeElement.matches('input')"))
+    await devtools("Input.insertText", { text: "order.status" })
+    await keyDown("Enter")
+    const pending = initial.order.status
+    const shipped = `shipped-${id}`
+    await expectTimeline("initial state", (text) => text.includes(pending))
+    await clickLabel("Snapshots")
+    await expectTimeline("empty snapshots", (text) => text.includes("No Snapshots"))
+    await clickToolbarButton("Add Snapshot")
+    const snapshotReady = () =>
+      evaluate(`document.querySelectorAll('[data-tip="Restore Snapshot"]').length === 1`)
+    await waitFor("saved snapshot", snapshotReady)
+
+    await clickLabel("Subscriptions")
+    await expectTimeline("subscribed order", (text) => text.includes(pending))
+    store.dispatch({ type: "ship" })
+    assert.equal(store.getState().order.status, shipped)
+    await expectTimeline(
+      "shipped order",
+      (text) => text.includes(shipped) && !text.includes(pending)
+    )
+
+    await clickLabel("Snapshots")
+    await waitFor("snapshot to restore", snapshotReady)
+    await clickToolbarButton("Restore Snapshot")
+    await clickLabel("Subscriptions")
+    await expectTimeline(
+      "restored order",
+      (text) => text.includes(pending) && !text.includes(shipped)
+    )
+    assert.deepEqual(store.getState(), initial)
+  } else if (process.argv.includes("--network")) {
     await checkNetwork()
   } else if (process.argv.includes("--filters")) {
     await checkFilters()
