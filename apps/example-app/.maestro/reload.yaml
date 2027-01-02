@@ -1,0 +1,4 @@
+appId: com.exampleapp
+---
+- tapOn: "Reload"
+- runFlow: report.yaml

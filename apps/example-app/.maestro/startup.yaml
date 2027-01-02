@@ -1,0 +1,10 @@
+appId: com.exampleapp
+---
+- launchApp:
+    arguments:
+      RCT_jsLocation: "localhost:${METRO_PORT}"
+- extendedWaitUntil:
+    visible: "Logging"
+    timeout: 60000
+- tapOn: "Logging"
+- runFlow: report.yaml

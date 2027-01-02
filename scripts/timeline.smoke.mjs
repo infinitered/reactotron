@@ -8,14 +8,17 @@ import { createRequire } from "node:module"
 import path from "node:path"
 import { getRandomPort } from "get-port-please"
 import { createStore } from "redux"
+import { checkIOS } from "./ios.smoke.mjs"
 import {
   createSmokeClient,
   captureWindow,
+  clickToolbarButton,
   closeWindow,
   devtools,
   evaluate,
   isRunning,
   launch,
+  sendCustomCommand,
   stopApp,
   waitFor,
 } from "./desktop-driver.mjs"
@@ -53,11 +56,6 @@ function expectWindowText(what, matches) {
     if (text !== history.at(-1)) history.push(text)
     return matches(text) && text
   })
-}
-
-/** @param {string} tip */
-function clickToolbarButton(tip) {
-  return evaluate(`document.querySelector('[data-tip="${tip}"]').click()`)
 }
 
 const keyCodes = { Backspace: 8, Escape: 27, Enter: 13 }
@@ -105,10 +103,8 @@ async function checkCommands() {
     await evaluate(`document.querySelector('input[placeholder="${name}"]').focus()`)
     await devtools("Input.insertText", { text })
   }
-  for (const title of [command, checkpoint]) {
-    await evaluate(`[...document.querySelectorAll("div")].find(el =>
-      el.innerText === "${title}").parentElement.querySelector("button").click()`)
-  }
+  await sendCustomCommand(command)
+  await sendCustomCommand(checkpoint)
   await waitFor("command checkpoint", async () => calls.includes(checkpoint))
   assert.deepEqual(calls, [expected, checkpoint])
 }
@@ -221,7 +217,7 @@ function createProfile(name) {
 }
 
 /** @param {string} profile */
-async function launchAndSeedTimeline(profile, log = "reactotron.log") {
+async function launchTimeline(profile, log = "reactotron.log") {
   await launch({
     executable: require("electron"),
     profile,
@@ -235,6 +231,11 @@ async function launchAndSeedTimeline(profile, log = "reactotron.log") {
   })
   await waitFor("Timeline navigation", () => evaluate("location.hash = '#/timeline'"))
   await expectWindowText("initial status", (text) => text.includes("Waiting for connection"))
+}
+
+/** @param {string} profile @param {string} [log] */
+async function launchAndSeedTimeline(profile, log) {
+  await launchTimeline(profile, log)
   client.connect()
   await expectWindowText("connected status", (text) => text.includes(`${clientName} |`))
 
@@ -268,13 +269,16 @@ try {
     fs.cpSync(path.join(dist, bundle), temp, { recursive: true })
   }
   const profile = createProfile("profile")
-  const timeline = await launchAndSeedTimeline(profile)
-  if (process.argv.includes("--preferences")) {
+  const ios = process.argv.includes("--ios")
+  const timeline = ios ? await launchTimeline(profile) : await launchAndSeedTimeline(profile)
+  if (ios) {
+    await checkIOS(serverPort, output, expectWindowText)
+  } else if (process.argv.includes("--preferences")) {
     const preference = 'localStorage.getItem("ReactotronTimelineReversedOrder")'
     /** @param {string} text */
     const oldestFirst = (text) =>
       text.includes(markers.log) && text.indexOf(markers.log) < text.indexOf(markers.display)
-    assert(!oldestFirst(timeline))
+    assert(timeline && !oldestFirst(timeline))
     await clickToolbarButton("Reverse Order")
     await expectWindowText("oldest entry first", oldestFirst)
     assert.equal(await evaluate(preference), "reversed")

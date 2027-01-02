@@ -184,3 +184,14 @@ export async function stopApp() {
     await exited
   }
 }
+
+/** @param {string} tip */
+export function clickToolbarButton(tip) {
+  return evaluate(`document.querySelector('[data-tip="${tip}"]').click()`)
+}
+
+/** @param {string} title */
+export function sendCustomCommand(title) {
+  return evaluate(`[...document.querySelectorAll("div")].find(el =>
+    el.innerText === ${JSON.stringify(title)}).parentElement.querySelector("button").click()`)
+}
