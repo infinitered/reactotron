@@ -28,10 +28,11 @@ const serverPort = await getRandomPort()
 const clientName = `Timeline-${id}`
 const client = createSmokeClient(clientName, serverPort)
 const initial = { order: { status: `pending-${id}` } }
+const shipped = `shipped-${id}`
 const store = process.argv.includes("--state")
   ? createStore(
       (state = initial, action) =>
-        action.type === "ship" ? { order: { status: `shipped-${id}` } } : state,
+        action.type === "ship" ? { order: { status: shipped } } : state,
       client.use(reactotronRedux()).createEnhancer()
     )
   : undefined
@@ -45,7 +46,7 @@ const markers = {
 /** @type {string[]} */
 const history = []
 /** @param {string} what @param {(text: string) => boolean} matches */
-function expectTimeline(what, matches) {
+function expectWindowText(what, matches) {
   return waitFor(what, async () => {
     const text = await evaluate("document.body.innerText")
     if (text !== history.at(-1)) history.push(text)
@@ -106,10 +107,10 @@ async function checkNetwork() {
       duration: Date.now() - start,
     })
     const preview = `GET ${endpoint}`
-    const timeline = await expectTimeline("network row", (text) => text.includes(preview))
+    const timeline = await expectWindowText("network row", (text) => text.includes(preview))
     assert.equal(timeline.split("API RESPONSE").length - 1, 1)
     await clickLabel(preview)
-    await expectTimeline("expanded network status", (text) =>
+    await expectWindowText("expanded network status", (text) =>
       text.includes(`${url.href}\nStatus Code\n202\n`)
     )
   } finally {
@@ -122,7 +123,7 @@ async function checkNetwork() {
     ["Response", `accepted-request-${id}`],
   ]) {
     await clickLabel(tab)
-    await expectTimeline(tab, (text) => text.includes(`\n${expectedText}\n`))
+    await expectWindowText(tab, (text) => text.includes(`\n${expectedText}\n`))
   }
 }
 
@@ -132,7 +133,7 @@ async function checkFilters() {
   const allMarkers = [...first, ...second]
   /** @param {string} what @param {string[]} visible */
   function expectRows(what, visible) {
-    return expectTimeline(what, (text) => {
+    return expectWindowText(what, (text) => {
       const lines = text.split("\n")
       return allMarkers.every((marker) => lines.includes(marker) === visible.includes(marker))
     })
@@ -143,7 +144,7 @@ async function checkFilters() {
   try {
     other.connect()
     const footer = `port ${serverPort} | 2 connections`
-    await expectTimeline("both connections", (text) => text.includes(footer))
+    await expectWindowText("both connections", (text) => text.includes(footer))
     other.log(second[0])
     other.display({ name: "CUSTOM", preview: second[1], value: id })
     await clickToolbarButton("Search")
@@ -155,16 +156,16 @@ async function checkFilters() {
     await expectRows("cleared search", first)
 
     await clickToolbarButton("Filter")
-    await expectTimeline("filter dialog", (text) => text.includes("Check all"))
+    await expectWindowText("filter dialog", (text) => text.includes("Check all"))
     await clickLabel("Log")
     await expectRows("hidden logs", [markers.display])
     await clickLabel("Check all")
     await keyDown("Escape")
-    await expectTimeline("closed filter dialog", (text) => !text.includes("Check all"))
+    await expectWindowText("closed filter dialog", (text) => !text.includes("Check all"))
     await expectRows("reset filters", first)
 
     await clickLabel(footer)
-    await expectTimeline("client selector", (text) => text.includes(otherName))
+    await expectWindowText("client selector", (text) => text.includes(otherName))
     await clickLabel(otherName)
     await expectRows("second client", second)
     await clickLabel(clientName)
@@ -197,15 +198,15 @@ try {
     ],
   })
   await waitFor("Timeline navigation", () => evaluate("location.hash = '#/timeline'"))
-  await expectTimeline("initial status", (text) => text.includes("Waiting for connection"))
+  await expectWindowText("initial status", (text) => text.includes("Waiting for connection"))
   client.connect()
-  await expectTimeline("connected status", (text) => text.includes(`${clientName} |`))
+  await expectWindowText("connected status", (text) => text.includes(`${clientName} |`))
 
   client.log(markers.log)
   client.warn(markers.warning)
   client.error(markers.error, [])
   client.display({ name: "CUSTOM", preview: markers.display, value: id })
-  await expectTimeline(
+  await expectWindowText(
     "all four Timeline entries",
     (text) =>
       text.includes(`DEBUG\n${markers.log}`) &&
@@ -216,37 +217,37 @@ try {
 
   if (store) {
     await evaluate("location.hash = '#/state/subscriptions'")
-    await expectTimeline("empty subscriptions", (text) => text.includes("No Subscriptions"))
+    await expectWindowText("empty subscriptions", (text) => text.includes("No Subscriptions"))
     await clickToolbarButton("Add")
     await waitFor("subscription input", () => evaluate("document.activeElement.matches('input')"))
     await devtools("Input.insertText", { text: "order.status" })
     await keyDown("Enter")
-    const pending = initial.order.status
-    const shipped = `shipped-${id}`
-    await expectTimeline("initial state", (text) => text.includes(pending))
+    const pendingRow = `\norder.status\n${initial.order.status}\n`
+    const shippedRow = `\norder.status\n${shipped}\n`
+    await expectWindowText("initial state", (text) => text.includes(pendingRow))
     await clickLabel("Snapshots")
-    await expectTimeline("empty snapshots", (text) => text.includes("No Snapshots"))
+    await expectWindowText("empty snapshots", (text) => text.includes("No Snapshots"))
     await clickToolbarButton("Add Snapshot")
     const snapshotReady = () =>
       evaluate(`document.querySelectorAll('[data-tip="Restore Snapshot"]').length === 1`)
     await waitFor("saved snapshot", snapshotReady)
 
     await clickLabel("Subscriptions")
-    await expectTimeline("subscribed order", (text) => text.includes(pending))
+    await expectWindowText("subscribed order", (text) => text.includes(pendingRow))
     store.dispatch({ type: "ship" })
     assert.equal(store.getState().order.status, shipped)
-    await expectTimeline(
+    await expectWindowText(
       "shipped order",
-      (text) => text.includes(shipped) && !text.includes(pending)
+      (text) => text.includes(shippedRow) && !text.includes(pendingRow)
     )
 
     await clickLabel("Snapshots")
     await waitFor("snapshot to restore", snapshotReady)
     await clickToolbarButton("Restore Snapshot")
     await clickLabel("Subscriptions")
-    await expectTimeline(
+    await expectWindowText(
       "restored order",
-      (text) => text.includes(pending) && !text.includes(shipped)
+      (text) => text.includes(pendingRow) && !text.includes(shippedRow)
     )
     assert.deepEqual(store.getState(), initial)
   } else if (process.argv.includes("--network")) {
@@ -256,14 +257,14 @@ try {
   } else {
     await clickToolbarButton("Clear")
     client.log(`fresh-${id}`)
-    const cleared = await expectTimeline("fresh log after clearing", (text) =>
+    const cleared = await expectWindowText("fresh log after clearing", (text) =>
       text.includes(`DEBUG\nfresh-${id}`)
     )
     for (const marker of Object.values(markers)) {
       assert(!cleared.includes(marker), `Clear left the ${marker} entry on the Timeline`)
     }
     client.close()
-    await expectTimeline(
+    await expectWindowText(
       "disconnected status",
       (text) => text.includes("Waiting for connection") && text.includes("No Activity")
     )
