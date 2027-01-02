@@ -82,13 +82,20 @@ async function checkCommands() {
   const checkpoint = `checkpoint-${id}`
   const expected = { order: `order-${id}`, address: "42 Main St, Apt #3" }
   const calls = []
+  /** @param {unknown} value */
+  function record(value) {
+    calls.push(value)
+    history.push(`Received custom command: ${JSON.stringify(value)}`)
+  }
+
+  await evaluate("location.hash = '#/customCommands'")
+  await expectWindowText("empty commands", (text) => text.includes("No Custom Commands"))
   client.onCustomCommand({
     command,
     args: Object.keys(expected).map((name) => ({ name, type: ArgType.String })),
-    handler: (args) => calls.push(args),
+    handler: record,
   })
-  client.onCustomCommand({ command: checkpoint, handler: () => calls.push(checkpoint) })
-  await evaluate("location.hash = '#/customCommands'")
+  client.onCustomCommand({ command: checkpoint, handler: () => record(checkpoint) })
   await expectWindowText(
     "registered commands",
     (text) => text.includes(command) && text.includes(checkpoint)
