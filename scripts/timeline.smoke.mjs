@@ -504,7 +504,7 @@ try {
   }
   await checkScenario()
 } catch (error) {
-  console.error(error, "Artifacts:", output)
+  console.error("Smoke test failed. Artifacts:", output, error)
   process.exitCode = 1
   fs.writeFileSync(path.join(output, "events.log"), history.join("\n---\n"))
   if (isRunning()) await captureWindow(path.join(output, "screenshot.png")).catch(console.warn)
