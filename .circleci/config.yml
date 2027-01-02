@@ -59,6 +59,19 @@ commands:
         type: enum
         enum: [ios, android]
     steps:
+      - when:
+          condition:
+            equal: ["off", << pipeline.parameters.mobile-smoke >>]
+          steps:
+            - restore_cache:
+                key: &mobile_success_key mobile-nightly-v2-<< parameters.platform >>-{{ .Revision }}
+            - run:
+                name: Skip a revision that already passed on this platform
+                command: |
+                  if grep -Fxq "$CIRCLE_SHA1" ~/.mobile-nightly-success 2>/dev/null; then
+                    echo "<< parameters.platform >> already passed for $CIRCLE_SHA1"
+                    circleci-agent step halt
+                  fi
       - checkout
       - node/install:
           node-version: "22"
@@ -78,6 +91,9 @@ commands:
             ../../node_modules/.bin/expo prebuild --platform << parameters.platform >> --no-install --skip-dependency-update react,react-native
   test-mobile:
     parameters:
+      platform:
+        type: enum
+        enum: [ios, android]
       runner:
         type: string
     steps:
@@ -93,6 +109,17 @@ commands:
       - store_artifacts:
           path: node_modules/.cache/timeline-smoke
           destination: mobile-smoke
+      - when:
+          condition:
+            equal: ["off", << pipeline.parameters.mobile-smoke >>]
+          steps:
+            - run:
+                name: Record the nightly success
+                command: echo "$CIRCLE_SHA1" > ~/.mobile-nightly-success
+            - save_cache:
+                key: *mobile_success_key
+                paths:
+                  - ~/.mobile-nightly-success
   install-packages:
     description: Install and cache npm packages
     parameters:
@@ -286,6 +313,7 @@ jobs:
               -derivedDataPath build/ios ONLY_ACTIVE_ARCH=YES ARCHS=arm64 CODE_SIGNING_ALLOWED=NO
             echo 'export IOS_APP="$PWD/build/ios/Build/Products/Debug-iphonesimulator/exampleapp.app"' >> "$BASH_ENV"
       - test-mobile:
+          platform: ios
           runner: yarn timeline:smoke --ios
   mobile_android:
     <<: *defaults
@@ -307,6 +335,7 @@ jobs:
           name: Build the Android example app
           command: cd apps/example-app/android && ./gradlew :app:assembleDebug -PreactNativeArchitectures=x86_64
       - test-mobile:
+          platform: android
           runner: xvfb-run -a yarn timeline:smoke --android
   timeline_smoke:
     <<: *defaults
