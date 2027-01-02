@@ -252,6 +252,9 @@ jobs:
       - run:
           name: Send custom command arguments to the connected app
           command: xvfb-run -a yarn timeline:smoke --commands
+      - run:
+          name: Verify Timeline order across Electron restarts
+          command: xvfb-run -a yarn timeline:smoke --preferences
       - store_artifacts:
           path: node_modules/.cache/timeline-smoke
           destination: timeline-smoke

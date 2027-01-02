@@ -211,21 +211,20 @@ async function checkFilters() {
   }
 }
 
-console.time("Timeline smoke test")
-const temp = fs.mkdtempSync(path.join(dist, "smoke-"))
-try {
-  fs.mkdirSync(output, { recursive: true })
-  // electron-builder puts both bundles beside each other so main.js can load index.html.
-  for (const bundle of ["main", "renderer"]) {
-    fs.cpSync(path.join(dist, bundle), temp, { recursive: true })
-  }
-  const profile = path.join(temp, "profile")
+/** @param {string} name */
+function createProfile(name) {
+  const profile = path.join(temp, name)
   fs.mkdirSync(profile)
   fs.writeFileSync(path.join(profile, "config.json"), JSON.stringify({ serverPort }))
+  return profile
+}
+
+/** @param {string} profile */
+async function startTimeline(profile, log = "reactotron.log") {
   await launch({
     executable: require("electron"),
     profile,
-    log: path.join(output, "reactotron.log"),
+    log: path.join(output, log),
     serverPort,
     debugPort: await getRandomPort(),
     extraArgs: [
@@ -242,7 +241,7 @@ try {
   client.warn(markers.warning)
   client.error(markers.error, [])
   client.display({ name: "CUSTOM", preview: markers.display, value: id })
-  await expectWindowText(
+  return expectWindowText(
     "all four Timeline entries",
     (text) =>
       text.includes(`DEBUG\n${markers.log}`) &&
@@ -250,8 +249,38 @@ try {
       text.includes(`ERROR\n${markers.error}`) &&
       text.includes(`CUSTOM\n${markers.display}`)
   )
+}
 
-  if (store) {
+console.time("Timeline smoke test")
+const temp = fs.mkdtempSync(path.join(dist, "smoke-"))
+try {
+  fs.mkdirSync(output, { recursive: true })
+  // electron-builder puts both bundles beside each other so main.js can load index.html.
+  for (const bundle of ["main", "renderer"]) {
+    fs.cpSync(path.join(dist, bundle), temp, { recursive: true })
+  }
+  const profile = createProfile("profile")
+  const timeline = await startTimeline(profile)
+  if (process.argv.includes("--preferences")) {
+    const preference = 'localStorage.getItem("ReactotronTimelineReversedOrder")'
+    /** @param {string} text */
+    const oldestFirst = (text) =>
+      text.includes(markers.log) && text.indexOf(markers.log) < text.indexOf(markers.display)
+    assert(!oldestFirst(timeline))
+    await clickToolbarButton("Reverse Order")
+    await expectWindowText("oldest entry first", oldestFirst)
+    assert.equal(await evaluate(preference), "reversed")
+    client.close()
+    await stopApp()
+    const restarted = await startTimeline(profile, "restart.log")
+    assert.equal(await evaluate(preference), "reversed")
+    assert(oldestFirst(restarted))
+    client.close()
+    await stopApp()
+    const fresh = await startTimeline(createProfile("fresh"), "fresh.log")
+    assert.equal(await evaluate(preference), null)
+    assert(!oldestFirst(fresh))
+  } else if (store) {
     await evaluate("location.hash = '#/state/subscriptions'")
     await expectWindowText("empty subscriptions", (text) => text.includes("No Subscriptions"))
     await clickToolbarButton("Add")
