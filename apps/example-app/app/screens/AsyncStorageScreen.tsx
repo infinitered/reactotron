@@ -8,15 +8,18 @@ import { useSafeAreaInsetsStyle } from "app/utils/useSafeAreaInsetsStyle"
 
 interface AsyncStorageScreenProps extends AppStackScreenProps<"AsyncStorage"> {}
 
+const port = process.env.EXPO_PUBLIC_REACTOTRON_PORT
+const key = port ? `singleSet-${port}` : "singleSet"
+
 export const AsyncStorageScreen: React.FC<AsyncStorageScreenProps> = function AsyncStorageScreen() {
   const handleAsyncSet = () => {
-    AsyncStorage.setItem("singleSet", new Date().toISOString(), () =>
+    AsyncStorage.setItem(key, new Date().toISOString(), () =>
       console.log("After setting async storage.")
     )
   }
 
   const handleAsyncRemove = () => {
-    AsyncStorage.removeItem("singleSet")
+    AsyncStorage.removeItem(key)
   }
 
   const handleAsyncClear = () => {

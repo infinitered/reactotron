@@ -8,6 +8,8 @@ import { useSafeAreaInsetsStyle } from "app/utils/useSafeAreaInsetsStyle"
 
 interface LoggingScreenProps extends AppStackScreenProps<"Logging"> {}
 
+const marker = process.env.EXPO_PUBLIC_REACTOTRON_PORT ? ` ${Date.now()}` : ""
+
 export const LoggingScreen: React.FC<LoggingScreenProps> = function LoggingScreen() {
   const ref = React.useRef<React.ComponentRef<typeof ViewShot>>(null)
 
@@ -41,10 +43,11 @@ export const LoggingScreen: React.FC<LoggingScreenProps> = function LoggingScree
         <View style={{ marginTop: spacing.lg }}>
           <Button
             text="console.log"
+            testID="log-greeting"
             textStyle={$darkText}
             style={$button}
             onPress={() => {
-              console.log("Hello from Reactotron!")
+              console.log(`Hello from Reactotron!${marker}`)
             }}
           />
           <Button
@@ -57,6 +60,7 @@ export const LoggingScreen: React.FC<LoggingScreenProps> = function LoggingScree
           />
           <Button
             text="console.debug"
+            testID="log-debug"
             textStyle={$darkText}
             style={$button}
             onPress={() => {

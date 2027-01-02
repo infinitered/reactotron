@@ -5,14 +5,41 @@ import { AppStackScreenProps } from "app/navigators"
 import { colors, spacing } from "app/theme"
 import { useSafeAreaInsetsStyle } from "app/utils/useSafeAreaInsetsStyle"
 
-const QUERY_URL = "https://jsonplaceholder.typicode.com/todos/1?greeting=hello+world%21"
-// Truncated UTF-8 survives URL normalization but makes `decodeURIComponent` throw.
-const MALFORMED_QUERY_URL = "https://jsonplaceholder.typicode.com/todos/1?broken=%E0%A4"
+const fixtureBaseUrl = process.env.EXPO_PUBLIC_NETWORK_URL
+const queries = [
+  { name: "valid", label: "query params", query: "greeting=hello+world%21" },
+  // Truncated UTF-8 survives URL normalization but makes `decodeURIComponent` throw.
+  { name: "malformed", label: "malformed query", query: "broken=%E0%A4" },
+]
+const transports = [
+  { name: "fetch", label: "fetch" },
+  { name: "xhr", label: "XHR" },
+] as const
 
 // `fetch` is expo/fetch here and bypasses XHR, so each transport needs its own trigger.
-const sendXhr = (url: string) => {
+const sendRequest = async (
+  transport: (typeof transports)[number]["name"],
+  id: string,
+  query: string
+) => {
+  const endpoint = fixtureBaseUrl
+    ? `${fixtureBaseUrl}/${id}`
+    : "https://jsonplaceholder.typicode.com/todos/1"
+  const url = `${endpoint}?${query}`
+  if (transport === "fetch") {
+    const response = await fetch(
+      url,
+      fixtureBaseUrl ? { headers: { "x-request-id": id } } : undefined
+    )
+    if (fixtureBaseUrl) console.log(`fetch ${response.status}: ${await response.text()}`)
+    return
+  }
   const xhr = new XMLHttpRequest()
   xhr.open("GET", url)
+  if (fixtureBaseUrl) {
+    xhr.setRequestHeader("x-request-id", id)
+    xhr.onload = () => console.log(`xhr ${xhr.status}: ${xhr.responseText}`)
+  }
   xhr.send()
 }
 
@@ -50,14 +77,21 @@ export const NetworkingScreen: React.FC<NetworkingScreenProps> = function Networ
             }
           }}
         />
-        {[
-          { text: "fetch with query params", onPress: () => fetch(QUERY_URL) },
-          { text: "XHR with query params", onPress: () => sendXhr(QUERY_URL) },
-          { text: "fetch with malformed query", onPress: () => fetch(MALFORMED_QUERY_URL) },
-          { text: "XHR with malformed query", onPress: () => sendXhr(MALFORMED_QUERY_URL) },
-        ].map(({ text, onPress }) => (
-          <Button key={text} text={text} textStyle={$darkText} style={$button} onPress={onPress} />
-        ))}
+        {queries.flatMap(({ name, label, query }) =>
+          transports.map((transport) => {
+            const id = `${transport.name}-${name}`
+            return (
+              <Button
+                key={id}
+                testID={id}
+                text={`${transport.label} with ${label}`}
+                textStyle={$darkText}
+                style={$button}
+                onPress={() => sendRequest(transport.name, id, query)}
+              />
+            )
+          })
+        )}
       </View>
     </ScrollView>
   )

@@ -26,9 +26,9 @@ async function settle(app: any, server: Awaited<ReturnType<typeof startRelay>>) 
   server.relay.sendCustomMessage("settle")
   await until(() => handled.mock.calls.length > 0)
 
-  const before = server.received("benchmark.report").length
-  app.send("benchmark.report", { title: "settle", steps: [] })
-  await until(() => server.received("benchmark.report").length > before)
+  await server.nextCommand("benchmark.report", () =>
+    app.send("benchmark.report", { title: "settle", steps: [] })
+  )
 }
 
 const messages = (commands: any[]) => commands.map((command) => command.payload.message)
@@ -105,6 +105,35 @@ describe("each log arrives exactly once", () => {
     expect(messages(server.received("log"))).toEqual(["once"])
     expect(server.relay.connections).toHaveLength(1)
   })
+})
+
+test("two reconnects preserve one command invocation and one Redux report per trigger", async () => {
+  const server = await startRelay()
+  const { relay } = server
+  const { app, store } = createReduxApp(server.port)
+  const reset = jest.fn()
+  app.onCustomCommand("reset", reset)
+  async function connectAndWaitForResetRegistration() {
+    await server.nextCommand("customCommand.register", () => app.connect(), "integration-app")
+    expect(relay.customCommands.get("integration-app")).toContainEqual(
+      expect.objectContaining({ command: "reset" })
+    )
+  }
+
+  await connectAndWaitForResetRegistration()
+  for (let i = 0; i < 2; i++) {
+    app.close()
+    await appDisconnected(relay)
+    await connectAndWaitForResetRegistration()
+  }
+
+  relay.sendCustomMessage("reset")
+  store.dispatch({ type: "increment" })
+  await settle(app, server)
+  expect(reset).toHaveBeenCalledTimes(1)
+  expect(server.received("state.action.complete").map((c) => c.payload.action)).toEqual([
+    { type: "increment" },
+  ])
 })
 
 describe("state subscriptions", () => {

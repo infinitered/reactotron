@@ -1,0 +1,6 @@
+appId: com.exampleapp
+---
+- runFlow: back.yaml
+- tapOn: "Logging"
+- tapOn:
+    id: "log-debug"

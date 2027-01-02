@@ -1,0 +1,9 @@
+appId: com.exampleapp
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          arguments:
+            RCT_jsLocation: "localhost:${METRO_PORT}"

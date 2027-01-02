@@ -1,0 +1,7 @@
+appId: com.exampleapp
+---
+- runFlow: launch.yaml
+- extendedWaitUntil:
+    visible: "Logging"
+    timeout: 60000
+- tapOn: "Logging"

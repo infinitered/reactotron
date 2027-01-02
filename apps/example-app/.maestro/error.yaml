@@ -1,0 +1,5 @@
+appId: com.exampleapp
+---
+- assertVisible: "Error Generators"
+- tapOn: "Error Generators"
+- tapOn: "Component Error"

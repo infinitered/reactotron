@@ -118,6 +118,47 @@ For checks that don't depend on a specific environment, `apps/example-app` consu
 - To set the value of a desktop input over CDP, call the native `HTMLInputElement` value setter and then dispatch an `input` event. Assigning `input.value` does not update React state.
 - Metro shares its cache between checkouts, so a warning can name a file in another worktree. Start Metro with `--clear` if you need to rule out stale code.
 
+## Automated smoke tests
+
+`yarn timeline:smoke` launches the built desktop app and asserts on what the Timeline shows. Run `yarn build` first. Each run does one scenario, and a failed run leaves its screenshot and logs in `node_modules/.cache/timeline-smoke`. CI runs the desktop scenarios on every PR, under `xvfb-run` on Linux.
+
+| Command                             | Checks                                    |
+| ----------------------------------- | ----------------------------------------- |
+| `yarn timeline:smoke`               | Log types, clear and disconnect           |
+| `yarn timeline:smoke --filters`     | Search, type filters and client switching |
+| `yarn timeline:smoke --network`     | Request and response details              |
+| `yarn timeline:smoke --state`       | State subscription and snapshot restore   |
+| `yarn timeline:smoke --commands`    | Custom command arguments                  |
+| `yarn timeline:smoke --preferences` | Timeline order across a restart           |
+
+With `--ios` or `--android`, [Maestro](https://maestro.mobile.dev) drives the example app. The scenarios are startup and reload (the default), `--network` and `--debugging` (snapshots, storage, remote navigation and errors). The script starts Metro and creates its own simulator or emulator, then removes it. You build the Debug app first:
+
+```bash
+cd apps/example-app
+
+# iOS
+yarn expo prebuild --platform ios --no-install --skip-dependency-update react,react-native
+(cd ios && pod install)
+xcodebuild -workspace ios/exampleapp.xcworkspace -scheme exampleapp -configuration Debug \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath ios/build
+cd ../..
+IOS_APP="$PWD/apps/example-app/ios/build/Build/Products/Debug-iphonesimulator/exampleapp.app" yarn timeline:smoke --ios
+```
+
+For Android, install the `system-images;android-35;google_apis` image for your CPU, and put `adb`, `emulator` and `avdmanager` on your `PATH`:
+
+```bash
+cd apps/example-app
+yarn expo prebuild --platform android --no-install --skip-dependency-update react,react-native
+(cd android && ./gradlew :app:assembleDebug)
+cd ../..
+yarn timeline:smoke --android
+```
+
+### Mobile runs on CircleCI
+
+The mobile scenarios run nightly on `master`. A platform that already passed on a revision skips it. To run them on demand, trigger a pipeline on your branch with the `mobile-smoke` parameter set to `ios`, `android` or `both`. The default is `off`. A manual run ignores the nightly skip, and the pipeline runs only the mobile jobs and `trust_check`.
+
 ## Why bother: what this catches that tests don't
 
 A fix's unit tests can all pass while the fix silently does nothing in the very scenario its issue describes — for example, when a runtime environment wraps or replaces a global that the fix keys its detection on. That class of bug — correct mechanism, wrong environment assumption — is only visible with the full stack running.
