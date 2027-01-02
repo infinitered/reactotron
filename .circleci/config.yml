@@ -249,6 +249,9 @@ jobs:
       - run:
           name: Subscribe to Redux state and restore a snapshot
           command: xvfb-run -a yarn timeline:smoke --state
+      - run:
+          name: Send custom command arguments to the connected app
+          command: xvfb-run -a yarn timeline:smoke --commands
       - store_artifacts:
           path: node_modules/.cache/timeline-smoke
           destination: timeline-smoke
