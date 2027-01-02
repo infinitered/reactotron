@@ -26,9 +26,9 @@ async function settle(app: any, server: Awaited<ReturnType<typeof startRelay>>) 
   server.relay.sendCustomMessage("settle")
   await until(() => handled.mock.calls.length > 0)
 
-  const before = server.received("benchmark.report").length
-  app.send("benchmark.report", { title: "settle", steps: [] })
-  await until(() => server.received("benchmark.report").length > before)
+  await server.nextCommand("benchmark.report", () =>
+    app.send("benchmark.report", { title: "settle", steps: [] })
+  )
 }
 
 const messages = (commands: any[]) => commands.map((command) => command.payload.message)
@@ -115,8 +115,8 @@ test("two reconnects preserve one command invocation and one Redux report per tr
   app.onCustomCommand("reset", reset)
   async function connectAndWaitForResetRegistration() {
     await connect(app, relay)
-    await until(
-      () => relay.customCommands.get("integration-app")?.some((c) => c.command === "reset") === true
+    await until(() =>
+      relay.customCommands.get("integration-app")?.some((c) => c.command === "reset")
     )
   }
 
