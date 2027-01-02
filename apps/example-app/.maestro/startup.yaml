@@ -7,4 +7,3 @@ appId: com.exampleapp
     visible: "Logging"
     timeout: 60000
 - tapOn: "Logging"
-- runFlow: report.yaml

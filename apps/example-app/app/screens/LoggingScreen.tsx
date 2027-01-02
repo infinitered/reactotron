@@ -45,6 +45,7 @@ export const LoggingScreen: React.FC<LoggingScreenProps> = function LoggingScree
         <View style={{ marginTop: spacing.lg }}>
           <Button
             text="console.log"
+            testID="log-greeting"
             textStyle={$darkText}
             style={$button}
             onPress={() => {
@@ -61,6 +62,7 @@ export const LoggingScreen: React.FC<LoggingScreenProps> = function LoggingScree
           />
           <Button
             text="console.debug"
+            testID="log-debug"
             textStyle={$darkText}
             style={$button}
             onPress={() => {

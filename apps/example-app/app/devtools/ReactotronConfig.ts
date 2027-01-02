@@ -16,9 +16,10 @@ import { goBack, resetRoot, navigate } from "app/navigators/navigationUtilities"
 
 import { Reactotron } from "./ReactotronClient"
 
+const port = process.env.EXPO_PUBLIC_REACTOTRON_PORT
 const reactotron = Reactotron.configure({
   name: require("../../package.json").name,
-  port: Number(process.env.EXPO_PUBLIC_REACTOTRON_PORT || 9090),
+  ...(port && { port: Number(port) }),
   onConnect: () => {
     /** since this file gets hot reloaded, let's clear the past logs every time we connect */
     Reactotron.clear()

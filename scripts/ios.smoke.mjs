@@ -1,26 +1,32 @@
 // @ts-check
 import assert from "node:assert/strict"
-import { execFileSync, spawn, spawnSync } from "node:child_process"
+import { execFile, execFileSync, spawn, spawnSync } from "node:child_process"
+import { once } from "node:events"
 import fs from "node:fs"
 import path from "node:path"
+import { promisify } from "node:util"
 import { getRandomPort } from "get-port-please"
 import { clickToolbarButton, evaluate, sendCustomCommand, waitFor } from "./desktop-driver.mjs"
 
 /**
- * @param {number} serverPort
+ * @param {number} reactotronPort
  * @param {string} output
  * @param {(what: string, matches: (text: string) => boolean) => Promise<string>} expectWindowText
  */
-export async function checkIOS(serverPort, output, expectWindowText) {
+export async function checkIOS(reactotronPort, output, expectWindowText) {
   const app = process.env.IOS_APP
   assert(app, "Set IOS_APP to the example app's Debug simulator .app")
   const cwd = path.resolve("apps/example-app")
-  const port = String(await getRandomPort())
+  const metroPort = String(await getRandomPort())
   const listener = () => {
-    const { status, stdout } = spawnSync("lsof", ["-nP", "-t", `-iTCP:${port}`, "-sTCP:LISTEN"], {
-      encoding: "utf8",
-      timeout: 5000,
-    })
+    const { status, stdout } = spawnSync(
+      "lsof",
+      ["-nP", "-t", `-iTCP:${metroPort}`, "-sTCP:LISTEN"],
+      {
+        encoding: "utf8",
+        timeout: 5000,
+      }
+    )
     return status === 1 ? "" : stdout.trim()
   }
   /** @param {string[]} args */
@@ -30,10 +36,10 @@ export async function checkIOS(serverPort, output, expectWindowText) {
   const log = fs.openSync(path.join(output, "metro.log"), "w")
   const metro = spawn(
     process.execPath,
-    ["../../node_modules/expo/bin/cli", "start", "--localhost", "--port", port],
+    ["../../node_modules/expo/bin/cli", "start", "--localhost", "--port", metroPort],
     {
       cwd,
-      env: { ...process.env, CI: "1", EXPO_PUBLIC_REACTOTRON_PORT: String(serverPort) },
+      env: { ...process.env, CI: "1", EXPO_PUBLIC_REACTOTRON_PORT: String(reactotronPort) },
       stdio: ["ignore", log, log],
     }
   )
@@ -52,6 +58,30 @@ export async function checkIOS(serverPort, output, expectWindowText) {
       assert(directory.includes(`n${cwd}\n`))
       return true
     })
+    /** @param {string} flow */
+    const runFlow = async (flow) => {
+      const capture = setInterval(() => {
+        expectWindowText("Timeline during Maestro", () => true).catch(console.warn)
+      }, 1000)
+      try {
+        await promisify(execFile)(
+          "maestro",
+          [
+            "--device",
+            device,
+            "test",
+            "--debug-output",
+            output,
+            "-e",
+            `METRO_PORT=${metroPort}`,
+            `.maestro/${flow}.yaml`,
+          ],
+          { cwd, timeout: 150000, killSignal: "SIGKILL" }
+        )
+      } finally {
+        clearInterval(capture)
+      }
+    }
     let previous
     for (const phase of ["startup", "reload"]) {
       if (phase === "reload") {
@@ -62,20 +92,12 @@ export async function checkIOS(serverPort, output, expectWindowText) {
         await sendCustomCommand("Show Dev Menu")
         await evaluate("location.hash = '#/timeline'")
       }
-      execFileSync(
-        "maestro",
-        [
-          "--device",
-          device,
-          "test",
-          "--debug-output",
-          output,
-          "-e",
-          `METRO_PORT=${port}`,
-          `.maestro/${phase}.yaml`,
-        ],
-        { cwd, stdio: "inherit", timeout: 150000, killSignal: "SIGKILL" }
+      await runFlow(phase)
+      await expectWindowText(
+        `${phase} connection`,
+        (text) => text.includes("CONNECTION\nexample-app") && text.includes("example-app |")
       )
+      await runFlow("report")
       const text = await expectWindowText(
         phase,
         (text) => text.includes("example-app |") && text.includes("This is a console.debug()")
@@ -95,7 +117,16 @@ export async function checkIOS(serverPort, output, expectWindowText) {
     }
     throw error
   } finally {
-    metro.kill()
-    if (device) sim("delete", device)
+    try {
+      if (metro.exitCode === null && metro.signalCode === null) {
+        const exited = once(metro, "exit")
+        metro.kill()
+        const force = setTimeout(() => metro.kill("SIGKILL"), 5000)
+        await exited
+        clearTimeout(force)
+      }
+    } finally {
+      if (device) sim("delete", device)
+    }
   }
 }

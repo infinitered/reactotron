@@ -1,4 +1,6 @@
 appId: com.exampleapp
 ---
-- tapOn: "console.log"
-- tapOn: "console.debug"
+- tapOn:
+    id: "log-greeting"
+- tapOn:
+    id: "log-debug"
