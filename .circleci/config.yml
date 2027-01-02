@@ -60,7 +60,7 @@ commands:
         enum: [ios, android]
     steps:
       - when:
-          condition:
+          condition: &no_manual_mobile_smoke
             equal: ["off", << pipeline.parameters.mobile-smoke >>]
           steps:
             - restore_cache:
@@ -110,8 +110,7 @@ commands:
           path: node_modules/.cache/timeline-smoke
           destination: mobile-smoke
       - when:
-          condition:
-            equal: ["off", << pipeline.parameters.mobile-smoke >>]
+          condition: *no_manual_mobile_smoke
           steps:
             - run:
                 name: Record the nightly success
@@ -593,8 +592,7 @@ workflows:
       - mobile_android
   mobile_manual:
     when:
-      not:
-        equal: ["off", << pipeline.parameters.mobile-smoke >>]
+      not: *no_manual_mobile_smoke
     jobs:
       - trust_check
       - mobile_ios:
@@ -607,7 +605,7 @@ workflows:
     when:
       and:
         - not: << pipeline.parameters.force-publish-docs >>
-        - equal: ["off", << pipeline.parameters.mobile-smoke >>]
+        - *no_manual_mobile_smoke
     jobs:
       - trust_check:
           filters:
@@ -678,7 +676,7 @@ workflows:
     when:
       and:
         - not: << pipeline.parameters.force-publish-docs >>
-        - equal: ["off", << pipeline.parameters.mobile-smoke >>]
+        - *no_manual_mobile_smoke
     jobs:
       - build_and_test:
           filters:
