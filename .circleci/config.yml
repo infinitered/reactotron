@@ -240,6 +240,9 @@ jobs:
       - run:
           name: Exercise the Electron Timeline
           command: xvfb-run -a yarn timeline:smoke
+      - run:
+          name: Verify Timeline filters and client switching
+          command: xvfb-run -a yarn timeline:smoke --filters
       - store_artifacts:
           path: node_modules/.cache/timeline-smoke
           destination: timeline-smoke

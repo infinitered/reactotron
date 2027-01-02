@@ -71,7 +71,7 @@ export async function waitFor(what, check) {
  * Sends one command to the app's window over the DevTools protocol.
  * @param {string} method @param {object} params
  */
-async function devtools(method, params) {
+export async function devtools(method, params) {
   const response = await fetch(`http://localhost:${devtoolsPort}/json`, {
     signal: AbortSignal.timeout(REQUEST_TIMEOUT),
   })

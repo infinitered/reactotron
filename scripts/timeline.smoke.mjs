@@ -8,6 +8,7 @@ import { getRandomPort } from "get-port-please"
 import {
   createSmokeClient,
   captureWindow,
+  devtools,
   evaluate,
   isRunning,
   launch,
@@ -38,6 +39,69 @@ function expectTimeline(what, matches) {
     if (text !== history.at(-1)) history.push(text)
     return matches(text) && text
   })
+}
+
+/** @param {string} label */
+async function clickLabel(label) {
+  await evaluate(`[...document.querySelectorAll("span, div")].find(el =>
+    el.innerText === ${JSON.stringify(label)}).click()`)
+}
+
+async function checkFilters() {
+  const first = Object.values(markers)
+  const second = [`other-debug-${id}`, `other-custom-${id}`]
+  /** @param {string} what @param {string[]} visible */
+  function expectRows(what, visible) {
+    return expectTimeline(what, (text) => {
+      const lines = text.split("\n")
+      return [...first, ...second].every(
+        (marker) => lines.includes(marker) === visible.includes(marker)
+      )
+    })
+  }
+
+  const otherName = `Other-${id}`
+  const other = createSmokeClient(otherName, serverPort)
+  try {
+    other.connect()
+    const footer = `port ${serverPort} | 2 connections`
+    await expectTimeline("both connections", (text) => text.includes(footer))
+    other.log(second[0])
+    other.display({ name: "CUSTOM", preview: second[1], value: id })
+    await evaluate(`document.querySelector('[data-tip="Search"]').click()`)
+    await waitFor("focused search field", () => evaluate("document.activeElement.matches('input')"))
+    await devtools("Input.insertText", { text: markers.log })
+    await expectRows("search results", [markers.log])
+    await evaluate("document.activeElement.select()")
+    await devtools("Input.dispatchKeyEvent", {
+      type: "keyDown",
+      key: "Backspace",
+      windowsVirtualKeyCode: 8,
+    })
+    await expectRows("cleared search", first)
+
+    await evaluate(`document.querySelector('[data-tip="Filter"]').click()`)
+    await expectTimeline("filter dialog", (text) => text.includes("Check all"))
+    await clickLabel("Log")
+    await expectRows("hidden logs", [markers.display])
+    await clickLabel("Check all")
+    await devtools("Input.dispatchKeyEvent", {
+      type: "keyDown",
+      key: "Escape",
+      windowsVirtualKeyCode: 27,
+    })
+    await expectTimeline("closed filter dialog", (text) => !text.includes("Check all"))
+    await expectRows("reset filters", first)
+
+    await clickLabel(footer)
+    await expectTimeline("client selector", (text) => text.includes(otherName))
+    await clickLabel(otherName)
+    await expectRows("second client", second)
+    await clickLabel(clientName)
+    await expectRows("first client again", first)
+  } finally {
+    other.close()
+  }
 }
 
 console.time("Timeline smoke test")
@@ -80,19 +144,23 @@ try {
       text.includes(`CUSTOM\n${markers.display}`)
   )
 
-  await evaluate(`document.querySelector('[data-tip="Clear"]').click()`)
-  client.log(`fresh-${id}`)
-  const cleared = await expectTimeline("fresh log after clearing", (text) =>
-    text.includes(`DEBUG\nfresh-${id}`)
-  )
-  for (const marker of Object.values(markers)) {
-    assert(!cleared.includes(marker), `Clear left the ${marker} entry on the Timeline`)
+  if (process.argv.includes("--filters")) {
+    await checkFilters()
+  } else {
+    await evaluate(`document.querySelector('[data-tip="Clear"]').click()`)
+    client.log(`fresh-${id}`)
+    const cleared = await expectTimeline("fresh log after clearing", (text) =>
+      text.includes(`DEBUG\nfresh-${id}`)
+    )
+    for (const marker of Object.values(markers)) {
+      assert(!cleared.includes(marker), `Clear left the ${marker} entry on the Timeline`)
+    }
+    client.close()
+    await expectTimeline(
+      "disconnected status",
+      (text) => text.includes("Waiting for connection") && text.includes("No Activity")
+    )
   }
-  client.close()
-  await expectTimeline(
-    "disconnected status",
-    (text) => text.includes("Waiting for connection") && text.includes("No Activity")
-  )
 } catch (error) {
   console.error(error, "Artifacts:", output)
   process.exitCode = 1
